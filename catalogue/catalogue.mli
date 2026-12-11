@@ -110,7 +110,7 @@ val missing : string -> string option
 
 type pictures = {
   icon : string option;  (** Its app's, as Haiku draws icons. *)
-  background : string option;  (** What heads its page. *)
+  background : string option;  (** Made to head its page. *)
   logo : string option;  (** Over the background, in place of its name. *)
   screenshots : string list;  (** In order. *)
 }
@@ -124,6 +124,9 @@ val pictures : folder:string -> string -> pictures
     [games/<name>/] for a native game, each with what it has of [icon.hvif],
     [background.jpg], [logo.png], and screenshots from [screenshot-1] on, [.png]
     or [.jpg]. *)
+
+val banner : pictures -> string option
+(** What heads the package's page: its background, or its first screenshot. *)
 
 type repository = { name : string; url : string; enabled : bool }
 

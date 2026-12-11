@@ -22,6 +22,7 @@ type packages = {
 }
 
 type system = {
+  on_airos : bool;  (** Whether the rest may be called, but [read]. *)
   read : unit -> S.system option;
   check : unit -> (S.found, S.error) result;
   install : string -> (unit, [ S.error | `Cancelled ]) result;

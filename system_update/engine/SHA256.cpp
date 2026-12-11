@@ -1,3 +1,4 @@
+#if __has_include(<airos_boot_control.h>)  // Sente: air/OS alone has it
 /*
  * Copyright 2008, Ingo Weinhold, ingo_weinhold@gmx.de.
  * Distributed under the terms of the MIT License.
@@ -194,3 +195,4 @@ SHA256::_ProcessChunk()
 
 
 } // namespace BPrivate
+#endif

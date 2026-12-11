@@ -5,6 +5,8 @@
 
 open Guitype
 module R = Reactive
+module Banner = Views.Banner
+module Icon_button = Views.Icon_button
 module S = System_update
 module V = S.Version
 
@@ -96,11 +98,12 @@ let looking m =
   | Looking -> true
   | Not_yet | Newest _ | Newer _ | Failed _ -> false
 
+(* Haiku has no releases to look for: its updates are packages. *)
 let look m =
   match R.get m.look with
   | Looking -> ()
   | Not_yet | Newest _ | Newer _ | Failed _ ->
-      if is_idle m then begin
+      if m.computer.on_airos && is_idle m then begin
         R.set m.set_look Looking;
         App.fork (fun () ->
             R.set m.set_look
@@ -392,8 +395,6 @@ let older m =
       List.filter (fun (v : V.t) -> not (v.current || v.running)) s.versions)
     (R.get m.system)
 
-let background = "/boot/system/data/Bento/airos.jpg"
-
 (* A release's day, without the hour, which the details have no room for. *)
 let day title =
   match String.split_on_char ',' (when_made title) with
@@ -410,8 +411,10 @@ let page m =
     | Error e -> R.set m.set_problem (S.error_to_string e)
   in
   <Scroll border=false>
-    <Banner background=(Some background) icon=(Some icon)>"air/OS"</Banner>
-    <Column margin=true>
+    <Banner background=(Some Header.background) icon=(Some icon)>
+      "air/OS"
+    </Banner>
+    <Column margin=Window_spacing>
       (actions m)
       <Show
         when_=(match R.get m.work with

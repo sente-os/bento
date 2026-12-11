@@ -6,4 +6,5 @@ under the MIT License. What differs is marked `Sente:`: an update leaves out
 what the installed release had and this system removed, and renews the copies
 Bento kept of those. It shares the files in
 `/boot/system/packages/administrative/airos/` with air/OS's boot loader and
-kernel (`airos_boot_control.h`, taken from air/OS's headers).
+kernel (`airos_boot_control.h`, one of air/OS's headers). Haiku has no such
+header, and there every file here compiles to nothing.

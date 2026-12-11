@@ -1,3 +1,4 @@
+#if __has_include(<airos_boot_control.h>)  // Sente: air/OS alone has it
 /*
  * Copyright 2026, air/OS contributors.
  * Distributed under the terms of the MIT License.
@@ -394,3 +395,4 @@ PiBoot::Prune(const BStringList& keep)
 	closedir(dir);
 	return B_OK;
 }
+#endif

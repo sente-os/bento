@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Bento is in OCaml: a program for air/OS on guitype.
+Bento is in OCaml: a program for Haiku and air/OS on guitype.
 
 ## Commands
 
@@ -26,6 +26,7 @@ saved/          copies of what is uninstalled
 remix/          the .remix file; remixes/ those opened; stock/ what a release
                 of air/OS brought
 system_update/  air/OS's releases; engine/ is System Updater's, in C++
+views/          pictures, buttons and galleries its pages are made of
 screens/        the window, on any Computer
 bin/            the program, and system_check, which confirms a start
 tools/          changes from the shell
@@ -46,6 +47,9 @@ package/        its package's build, icons and launch jobs;
   `/boot/system/non-packaged/data/Bento/Saved`, unless a repository on this
   computer offers it. Nothing deletes a copy.
 - Until a change of air/OS has been restarted into, Bento changes no package.
+- It runs on Haiku as on air/OS. What only air/OS has, its updates and its
+  record of what it came with, is absent on Haiku, and what it says there names
+  no air/OS.
 - Our changes to air/OS's engine are marked `Sente:`
   (`system_update/engine/README.md`). An update of air/OS is tried on a copy
   of a disk, in a VM of its own.

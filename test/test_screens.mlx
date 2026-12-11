@@ -27,6 +27,7 @@ type computer = {
   mutable save_fails : string option;
   mutable change_fails : string option;
   mutable system : S.system option;
+  mutable on_airos : bool;
   mutable found : (S.found, S.error) result;
   mutable install : unit -> (unit, [ S.error | `Cancelled ]) result;
   mutable stock : string list option;
@@ -54,6 +55,7 @@ let computer () =
     plan = simple;
     save_fails = None;
     change_fails = None;
+    on_airos = true;
     system = None;
     found = Ok (Newest { notes = "" });
     install = (fun () -> Ok ());
@@ -118,6 +120,7 @@ let screens c ~wait : Bento_screens.Computer.t =
       };
     system =
       {
+        on_airos = c.on_airos;
         read = (fun () -> c.system);
         check = (fun () -> c.found);
         install =
@@ -233,6 +236,12 @@ let removed_and_returned =
       did t c [ "save wifi"; "uninstall wifi"; "install wifi" ];
       shows t {|button "Uninstall"|})
 
+let headed_by_its_name =
+  test "a page with no pictures has a banner too" (fun t _c ->
+      opened t "wifi";
+      shows t {|canvas "Wifi"|};
+      shows t "wifi itself")
+
 let none_without_a_copy =
   test "one that cannot be copied stays"
     ~with_:(fun c -> c.save_fails <- Some "the disk is full")
@@ -305,7 +314,7 @@ let install_replacing_the_system =
     (fun t c ->
       opened t "zip";
       Headless.press t "Install";
-      shows t "only an update of air/OS does";
+      shows t "only an update of the system does";
       did t c [])
 
 let change_that_fails =
@@ -462,6 +471,20 @@ let up_to_date =
       Headless.press t "air/OS";
       Headless.press t "Look for a new version";
       shows t "air/OS is up to date.")
+
+let on_haiku =
+  test "Haiku's updates are packages, and nothing says more"
+    ~with_:(fun c ->
+      c.on_airos <- false;
+      c.found <- Error (`System_update "not air/OS"))
+    (fun t _c ->
+      Headless.select t "Updates";
+      Headless.settle t;
+      shows t "Everything is up to date";
+      hides t "air/OS";
+      Headless.select t "Installed (3)";
+      Headless.settle t;
+      hides t "air/OS")
 
 let emptied_section =
   test "a section left with nothing to show is left"
@@ -843,6 +866,7 @@ let () =
       ( "packages",
         [
           removed_and_returned;
+          headed_by_its_name;
           none_without_a_copy;
           no_uninstall_of_the_core;
           refused_for_the_core;
@@ -879,6 +903,7 @@ let () =
           no_network;
           gone_back_to;
           up_to_date;
+          on_haiku;
         ]
         @ each_state );
     ]

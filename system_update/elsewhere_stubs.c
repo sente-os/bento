@@ -1,11 +1,13 @@
-// What the engine is off Haiku, where there is nothing to call: it links, so
-// the Mac builds and lints Bento, and a call says so.
+// What the engine is off air/OS, where there is nothing to call: Bento links,
+// and a call says so. System_update.on_airos is asked before any is made.
 
 #include <caml/fail.h>
 #include <caml/mlvalues.h>
 
 #define NOT_HERE(name) \
-  value name(value unused) { caml_failwith(#name ": only on Haiku"); }
+  value name(value unused) { caml_failwith(#name ": only on air/OS"); }
+
+value system_update_on_airos(value unused) { return Val_false; }
 
 NOT_HERE(system_update_cancel)
 NOT_HERE(system_update_progress)

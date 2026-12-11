@@ -23,9 +23,16 @@ val removed : Package_kit.plan -> string list
 *)
 
 val make :
-  ask:bool -> Package_kit.change -> string list -> Package_kit.plan -> t
-(** [make ~ask change names plan] is for the [change] asked for of [names]. To
-    [ask] is for an uninstall a slip of the mouse could start. *)
+  on_airos:bool ->
+  ask:bool ->
+  Package_kit.change ->
+  string list ->
+  Package_kit.plan ->
+  t
+(** [make ~on_airos ~ask change names plan] is for the [change] asked for of
+    [names]. On air/OS the system is replaced whole, never by a package's
+    change; on Haiku it is packages, updated as any. To [ask] is for an
+    uninstall a slip of the mouse could start. *)
 
 val and_list : string list -> string
 (** ["a"], ["a and b"], ["a, b and c"]. *)

@@ -2,8 +2,8 @@ let remix : Remix.t =
   {
     id = "0b6f5c1e-6d0e-4c39-9d0c-2f7f3c1b9a54";
     revision = 3;
-    name = "Ada's air/OS";
-    author = "Ada";
+    name = "Roman's air/OS";
+    author = "Roman";
     description = "Less clutter,\na correct clock.";
     icon = None;
     preview = Some "a screenshot";

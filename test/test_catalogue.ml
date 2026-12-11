@@ -261,6 +261,16 @@ let pictures_of_a_package () =
     :: List.init 10 (fun n -> Printf.sprintf "screenshot-%d.jpg" (n + 1)))
     (found "julius")
 
+let heading_a_page () =
+  let check what expected pictures =
+    Alcotest.(check (option string)) what expected (C.banner pictures)
+  in
+  let screenshots = [ "1.png"; "2.png" ] in
+  check "nothing" None C.no_pictures;
+  check "its first screenshot" (Some "1.png") { C.no_pictures with screenshots };
+  check "its background before them" (Some "back.jpg")
+    { C.no_pictures with background = Some "back.jpg"; screenshots }
+
 let local_folders () =
   let opt_string = Alcotest.(option string) in
   Alcotest.check opt_string "a file URL" (Some "/boot/data/Sente")
@@ -390,6 +400,7 @@ let () =
       ( "pictures",
         [
           Alcotest.test_case "those a package has" `Quick pictures_of_a_package;
+          Alcotest.test_case "what heads its page" `Quick heading_a_page;
         ] );
       ( "repositories",
         [

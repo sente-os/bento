@@ -9,6 +9,10 @@
 
 module Version = Version
 
+val on_airos : bool
+(** Whether Bento was built for air/OS. Elsewhere {!read} is [None], and nothing
+    else here may be called. *)
+
 type error = [ `System_update of string ]
 
 val error_to_string : error -> string

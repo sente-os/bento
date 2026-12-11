@@ -7,7 +7,8 @@ type t =
 
 let keeps = [ "bento"; "haiku"; "haiku_loader" ]
 
-(* Only an update of air/OS replaces these, the two together. *)
+(* On air/OS, only an update of it replaces these, the two together. On Haiku
+   they are packages like any. *)
 let system = [ "haiku"; "haiku_loader" ]
 let can_uninstall name = not (List.mem name keeps)
 
@@ -31,7 +32,7 @@ let without names = List.filter (fun name -> not (List.mem name names))
 let within names = List.filter (fun name -> List.mem name names)
 let removed (plan : P.plan) = without plan.install plan.uninstall
 
-let make ~ask (change : P.change) names plan =
+let make ~on_airos ~ask (change : P.change) names plan =
   let asked = and_list names in
   let gone = removed plan in
   let verb =
@@ -43,7 +44,9 @@ let make ~ask (change : P.change) names plan =
   match
     ( within keeps gone,
       List.filter
-        (fun name -> List.mem name plan.uninstall || List.mem name plan.install)
+        (fun name ->
+          on_airos
+          && (List.mem name plan.uninstall || List.mem name plan.install))
         system )
   with
   | kept :: _, _ ->
@@ -57,7 +60,7 @@ let make ~ask (change : P.change) names plan =
       Refuse
         (Printf.sprintf
            "%s cannot be %s: that would replace %s, which only an update of \
-            air/OS does."
+            the system does."
            asked verb (and_list replaced))
   | [], [] -> (
       match (change, without names gone) with

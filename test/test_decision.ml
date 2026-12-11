@@ -8,10 +8,11 @@ let show : D.t -> string = function
         (if grave then " gravely" else "")
         text keep go
 
-let check label expected ?(ask = false) change names ~install ~uninstall =
+let check label expected ?(on_airos = true) ?(ask = false) change names ~install
+    ~uninstall =
   Alcotest.(check string)
     label expected
-    (show (D.make ~ask change names { install; uninstall }))
+    (show (D.make ~on_airos ~ask change names { install; uninstall }))
 
 let installs () =
   check "with what it needs" "go" Install [ "a" ] ~install:[ "a"; "lib" ]
@@ -33,14 +34,21 @@ let updates () =
     Update [ "a"; "b" ] ~install:[ "a"; "b" ] ~uninstall:[ "a"; "b"; "c" ];
   check "never the system's own"
     "refuse: a and haiku cannot be updated: that would replace haiku, which \
-     only an update of air/OS does."
+     only an update of the system does."
     Update [ "a"; "haiku" ] ~install:[ "a"; "haiku" ]
     ~uninstall:[ "a"; "haiku" ];
   check "nor along with another"
     "refuse: a cannot be updated: that would replace haiku_loader, which only \
-     an update of air/OS does."
+     an update of the system does."
     Update [ "a" ] ~install:[ "a"; "haiku_loader" ]
-    ~uninstall:[ "a"; "haiku_loader" ]
+    ~uninstall:[ "a"; "haiku_loader" ];
+  check "but on Haiku, where it is packages" "go" ~on_airos:false Update
+    [ "haiku"; "haiku_loader" ]
+    ~install:[ "haiku"; "haiku_loader" ]
+    ~uninstall:[ "haiku"; "haiku_loader" ];
+  check "though never to take it away"
+    "refuse: a cannot be updated: that would uninstall haiku." ~on_airos:false
+    Update [ "a" ] ~install:[ "a" ] ~uninstall:[ "a"; "haiku" ]
 
 let uninstalls () =
   check "alone" "go" Uninstall [ "a" ] ~install:[] ~uninstall:[ "a" ];
@@ -107,7 +115,7 @@ let never =
           (fun k -> List.mem k uninstall && not (List.mem k install))
           kept
       in
-      match D.make ~ask change asked { install; uninstall } with
+      match D.make ~on_airos:true ~ask change asked { install; uninstall } with
       | Refuse _ -> true
       | Go | Ask _ -> not goes)
 

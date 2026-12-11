@@ -2,6 +2,7 @@
  (name bento_screens)
  (libraries
   guitype
+  views
   catalogue
   decision
   saved

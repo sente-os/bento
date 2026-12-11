@@ -3,6 +3,8 @@
 
 open Guitype
 module R = Reactive
+module Banner = Views.Banner
+module Icon_button = Views.Icon_button
 module C = Catalogue
 module P = Package_kit
 module Names = Set.Make (String)
@@ -342,7 +344,8 @@ let list_page t ~can_make ~on_open ~on_choose ~on_make =
     (Header.section
        ~icon:(fun () -> icon)
        ~name:(fun () -> "Remixes")
-       ~line:(fun () -> "Share what you made of air/OS, or try what others did")
+       ~line:(fun () ->
+         "Share what you made of your system, or try what others did")
        ~actions)
     <For
       layout=(Grid 18.)
@@ -945,7 +948,7 @@ let maker t ~editing ~on_made ~on_cancel =
   in
   let summary () =
     match (R.get stock, R.get base) with
-    | None, None -> "Bento cannot tell what you changed of air/OS here"
+    | None, None -> "Bento cannot tell what you changed of this system"
     | Some _, _ | None, Some _ -> (
         match
           count (uninstalled ()) "uninstalls" @ count (installed ()) "installs"
@@ -1031,9 +1034,10 @@ let maker t ~editing ~on_made ~on_cancel =
     shelf t ~title:(title s) ~items:(fun () -> items_of s) ~on_choose
   in
   let search =
-    <Text_field
-      label="Search:" width=15. text=(R.get query) on_change=(R.set set_query)
-    />
+    <Frame width=(Exactly 19.)>
+      <Text_field label="Search:" text=(R.get query) on_change=(R.set set_query)
+      />
+    </Frame>
   in
   (* A bar is as high as what is in it, and this one has no arrows. *)
   let bar_height =
@@ -1047,7 +1051,7 @@ let maker t ~editing ~on_made ~on_cancel =
   let is_last () = is_at Save && not (searching t) in
   <Window
     size=(60., 42.)
-    margin=false
+    margin=No_spacing
     title=(if is_edited () then "Edit remix" else "Make a remix")
     toolbar=(<Navigator>bar_height <Glue /> search</Navigator>)
     shortcuts=[
@@ -1082,7 +1086,7 @@ let maker t ~editing ~on_made ~on_cancel =
           </For>
         </Scroll>
         <Separator />
-        <Column margin=true>
+        <Column margin=Window_spacing>
           <Row>
             <Button on_click=on_cancel>"Cancel"</Button>
             <Glue />

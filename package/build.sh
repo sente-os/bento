@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=bento VERSION=0.1 REVISION=61
+NAME=bento VERSION=0.1 REVISION=65
 SUMMARY="Bento, which installs apps and tools from your repositories"
 DESCRIPTION="Finds what the configured repositories offer as you type, and \
 installs or uninstalls it with what it needs, as pkgman does: in the \
@@ -25,11 +25,17 @@ mimeset -f "$APP"
 MENU=$STAGE$PREFIX/data/deskbar/menu/Applications
 mkdir -p "$MENU"
 ln -s ../../../../apps/Bento "$MENU/Bento"
-# What a start and a network coming up run of it (bento.launch).
-mkdir -p "$STAGE$PREFIX/data/user_launch" "$STAGE$PREFIX/data/Bento"
-cp _build/default/bin/system_check.exe "$STAGE$PREFIX/data/Bento/system_check"
-chmod 755 "$STAGE$PREFIX/data/Bento/system_check"
-# Behind the name on air/OS's page.
-cp "$REPO/packages/bento/airos.jpg" "$STAGE$PREFIX/data/Bento/"
-cp "$REPO/packages/bento/bento.launch" "$STAGE$PREFIX/data/user_launch/bento"
+mkdir -p "$STAGE$PREFIX/data/Bento"
+cp "$REPO/packages/bento/background.jpg" "$STAGE$PREFIX/data/Bento/"
+# On air/OS, its own updates: what a start and a network coming up run of them
+# (bento.launch). The same header tells the compiler.
+if [ -e /boot/system/develop/headers/private/system/airos_boot_control.h ]; then
+	echo "bento: built for air/OS, with its updates"
+	mkdir -p "$STAGE$PREFIX/data/user_launch"
+	cp _build/default/bin/system_check.exe "$STAGE$PREFIX/data/Bento/system_check"
+	chmod 755 "$STAGE$PREFIX/data/Bento/system_check"
+	cp "$REPO/packages/bento/bento.launch" "$STAGE$PREFIX/data/user_launch/bento"
+else
+	echo "bento: built for Haiku, without air/OS's updates"
+fi
 create_package lib:libcurl

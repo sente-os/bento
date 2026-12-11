@@ -30,18 +30,18 @@
 (package
  (name bento)
  (allow_empty)
- (synopsis "Apps found, installed and updated, for air/OS")
+ (synopsis "Apps found, installed and updated, for Haiku and air/OS")
  (depends
   (ocaml
    (>= 5.5))
   (guitype
    (and
-    (>= 0.2.1)
-    (< 0.3.0)))
+    (>= 0.4.0)
+    (< 0.5.0)))
   (ppx_guitype
    (and
-    (>= 0.2.1)
-    (< 0.3.0)))
+    (>= 0.4.0)
+    (< 0.5.0)))
   (eio
    (>= 1.5))
   (eio_main
@@ -51,7 +51,7 @@
   (yojson
    (>= 3.0.0))
   (zipc
-   (>= 0.2.1))
+   (>= 0.2.0))
   (mlx
    (>= 0.12))
   (alcotest

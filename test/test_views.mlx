@@ -1,0 +1,108 @@
+open Guitype
+module R = Reactive
+module Banner = Views.Banner
+module Gallery = Views.Gallery
+module Icon_button = Views.Icon_button
+
+let check = Alcotest.(check string)
+let headless app f () = Eio_main.run @@ fun _env -> Headless.run app f
+
+let window ?(title = "Test") children =
+  <Window title on_close=(fun () -> ())>children</Window>
+
+let shown t expected =
+  check "shown"
+    (String.concat "\n"
+       ("window \"Test\"" :: List.map (fun line -> "  " ^ line) expected))
+    (Headless.screen t)
+
+let an_icon_button_shows_its_progress () =
+  let progress, set = R.create_signal Icon_button.Ready in
+  let installs = ref 0 and opens = ref 0 in
+  let app () =
+    window
+      <Tile on_click=(fun () -> incr opens)>
+        <Tile.Name>"Bison"</Tile.Name>
+        <Icon_button
+          sign=Icon_button.Install
+          tip="Install Bison"
+          progress=(R.get progress)
+          on_click=(fun () -> incr installs)
+        />
+      </Tile>
+  in
+  headless app
+    (fun t ->
+      let pressed what n =
+        Headless.press t "Install Bison";
+        Alcotest.(check int) what n !installs
+      in
+      shown t
+        [
+          "tile";
+          "  column";
+          "    label \"Bison\"";
+          "    canvas (Install Bison)";
+        ];
+      pressed "pressed" 1;
+      List.iter
+        (fun at_work ->
+          R.set set at_work;
+          Headless.settle t;
+          pressed "not while at work" 1)
+        Icon_button.[ Turning 0.5; Filled 0.; Filled 0.4; Filled 1. ];
+      R.set set Icon_button.Ready;
+      Headless.settle t;
+      pressed "pressed again" 2;
+      Alcotest.(check int) "its tile is not opened" 0 !opens)
+    ()
+
+let a_gallery_opens () =
+  let app () = window <Gallery title="Sonic" files=[ "a.png"; "b.png" ] /> in
+  let is t expected =
+    Alcotest.(check bool)
+      expected true
+      (List.exists
+         (String.equal (Printf.sprintf "window %S" expected))
+         (String.split_on_char '\n' (Headless.screen t)))
+  in
+  headless app
+    (fun t ->
+      shown t [ "canvas"; "  - a.png"; "  - b.png" ];
+      Headless.press_at t ~x:0.5 ~y:0.1;
+      is t "Sonic: screenshot 1 of 2";
+      Headless.close t "Sonic: screenshot 1 of 2";
+      shown t [ "canvas"; "  - a.png"; "  - b.png" ];
+      Headless.press_at t ~x:0.5 ~y:0.9;
+      is t "Sonic: screenshot 2 of 2";
+      Headless.shortcut t "Escape";
+      shown t [ "canvas"; "  - a.png"; "  - b.png" ])
+    ()
+
+let a_banner_follows () =
+  let n, set = R.create_signal 1 in
+  let app () =
+    window
+      <Banner background=(if R.get n > 1 then Some "b.jpg" else None)>
+        "B" (Int.to_string (R.get n))
+      </Banner>
+  in
+  headless app
+    (fun t ->
+      shown t [ "canvas \"B1\"" ];
+      R.set set 2;
+      Headless.settle t;
+      shown t [ "canvas \"B2\""; "  - b.jpg" ])
+    ()
+
+let () =
+  Alcotest.run "views"
+    [
+      ( "views",
+        [
+          Alcotest.test_case "an icon button shows its progress" `Quick
+            an_icon_button_shows_its_progress;
+          Alcotest.test_case "a gallery opens" `Quick a_gallery_opens;
+          Alcotest.test_case "a banner follows" `Quick a_banner_follows;
+        ] );
+    ]

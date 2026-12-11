@@ -1,3 +1,4 @@
+#if __has_include(<airos_boot_control.h>)  // Sente: air/OS alone has it
 /*
  * Copyright 2026, air/OS contributors.
  * Distributed under the terms of the MIT License.
@@ -566,3 +567,4 @@ Feed::Resolve(const BString& base, const BString& relative)
 		rest.Remove(0, 2);
 	return result << rest;
 }
+#endif
