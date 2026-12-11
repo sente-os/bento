@@ -1,0 +1,54 @@
+# AGENTS.md
+
+Bento is in OCaml: a program for air/OS on guitype.
+
+## Commands
+
+```sh
+make setup    # once
+make test
+make lint
+dune exec tools/change.exe -- install|uninstall|update [--plan|--only] NAME...
+             # on Haiku: a change made from the shell; --plan only prints it
+```
+
+They run on any system: what only Haiku has is stubs elsewhere
+(`elsewhere_stubs.c`).
+
+## Layout
+
+```
+package_kit/    Package Kit for OCaml: repositories, installed packages,
+                changes; Games keeps a copy
+catalogue/      what the repositories offer: merged, searched, categories
+decision/       whether a change goes on
+saved/          copies of what is uninstalled
+remix/          the .remix file; remixes/ those opened; stock/ what a release
+                of air/OS brought
+system_update/  air/OS's releases; engine/ is System Updater's, in C++
+screens/        the window, on any Computer
+bin/            the program, and system_check, which confirms a start
+tools/          changes from the shell
+test/           tests; test_screens.mlx uses the window on a computer that is
+                not there
+package/        its package's build, icons and launch jobs;
+                sente-os/packages builds it on Haiku
+```
+
+## Rules
+
+- It changes packages through Package Kit's `BPackageManager`, a private
+  header, as pkgman does: one change at a time, on a thread of its own, the
+  solver's plan answered before anything changes.
+- `haiku`, `haiku_loader`, Bento and what these need are never uninstalled,
+  nor taken or replaced by another change.
+- What is uninstalled has a copy kept first, whole, in
+  `/boot/system/non-packaged/data/Bento/Saved`, unless a repository on this
+  computer offers it. Nothing deletes a copy.
+- Until a change of air/OS has been restarted into, Bento changes no package.
+- Our changes to air/OS's engine are marked `Sente:`
+  (`system_update/engine/README.md`). An update of air/OS is tried on a copy
+  of a disk, in a VM of its own.
+- What people should not need is kept off the window, in its menus.
+- The program follows Haiku's Human Interface Guidelines, through guitype's
+  components.

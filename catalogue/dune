@@ -1,0 +1,3 @@
+(library
+ (name catalogue)
+ (libraries package_kit))

@@ -1,0 +1,17 @@
+(library
+ (name bento_screens)
+ (libraries
+  guitype
+  catalogue
+  decision
+  saved
+  remix
+  remixes
+  stock
+  package_kit
+  system_update
+  eio
+  eio.unix
+  mtime)
+ (preprocess
+  (pps ppx_guitype)))

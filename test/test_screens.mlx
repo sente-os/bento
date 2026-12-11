@@ -1,0 +1,884 @@
+(* Bento's window on a computer that is not there, used as a person
+   would. *)
+
+open Guitype
+module R = Reactive
+module P = Package_kit
+module S = System_update
+module C = Catalogue
+
+let package ?(version = "1-1") name : P.package =
+  {
+    name;
+    version;
+    summary = name ^ " itself";
+    description = "";
+    urls = [];
+    provides = [ "cmd:" ^ name ];
+    copyrights = [];
+    licenses = [];
+  }
+
+type computer = {
+  mutable offered : P.package list;
+  mutable installed : P.package list;
+  mutable saved : P.package list;
+  mutable plan : P.change -> string list -> P.plan;
+  mutable save_fails : string option;
+  mutable change_fails : string option;
+  mutable system : S.system option;
+  mutable found : (S.found, S.error) result;
+  mutable install : unit -> (unit, [ S.error | `Cancelled ]) result;
+  mutable stock : string list option;
+  remixes : string;  (** The folder they are kept in. *)
+  mutable done_ : string list;  (** What was done, newest first. *)
+}
+
+let verb : P.change -> string = function
+  | Install -> "install"
+  | Uninstall -> "uninstall"
+  | Update -> "update"
+
+let simple : P.change -> string list -> P.plan =
+ fun change names ->
+  match change with
+  | Install -> { install = names; uninstall = [] }
+  | Uninstall -> { install = []; uninstall = names }
+  | Update -> { install = names; uninstall = names }
+
+let computer () =
+  {
+    offered = [];
+    installed = [ package "nano"; package "wifi"; package "haiku" ];
+    saved = [];
+    plan = simple;
+    save_fails = None;
+    change_fails = None;
+    system = None;
+    found = Ok (Newest { notes = "" });
+    install = (fun () -> Ok ());
+    stock = Some [ "haiku"; "nano"; "wifi" ];
+    remixes = Filename.temp_dir "remixes" "";
+    done_ = [];
+  }
+
+let note c what = c.done_ <- what :: c.done_
+let named names (p : P.package) = List.mem p.name names
+
+(* Package Kit's part: the plan asked about, and then carried out. *)
+let change c change names ~confirm ~on_progress =
+  let plan = c.plan change names in
+  if not (confirm plan) then Error `Declined
+  else begin
+    on_progress P.Applying;
+    match c.change_fails with
+    | Some why -> Error (`Package_kit why)
+    | None ->
+        note c (verb change ^ " " ^ String.concat " " names);
+        let known = c.offered @ c.saved in
+        c.installed <-
+          List.filter (named plan.install) known
+          @ List.filter
+              (Fun.negate (named (plan.install @ plan.uninstall)))
+              c.installed;
+        Ok ()
+  end
+
+let save c names =
+  match c.save_fails with
+  | Some why -> Error (`Saved why)
+  | None ->
+      List.iter (fun name -> note c ("save " ^ name)) names;
+      c.saved <- List.filter (named names) c.installed @ c.saved;
+      Ok ()
+
+let load c () =
+  let repositories : P.repository list =
+    [ { name = "far"; base_url = "https://example.org"; packages = c.offered } ]
+  in
+  Ok
+    ( repositories,
+      C.make ~compare:String.compare ~repositories ~installed:c.installed
+        ~saved:c.saved )
+
+let does c what () =
+  note c what;
+  Ok ()
+
+let screens c ~wait : Bento_screens.Computer.t =
+  {
+    packages =
+      {
+        load = load c;
+        change = change c;
+        save = save c;
+        refresh = (fun _name -> Ok ());
+        add_repository = (fun url -> Ok url);
+        remove_repository = (fun _name -> Ok ());
+      };
+    system =
+      {
+        read = (fun () -> c.system);
+        check = (fun () -> c.found);
+        install =
+          (fun id ->
+            note c ("install " ^ id);
+            c.install ());
+        cancel = (fun () -> note c "cancel");
+        progress =
+          (fun () ->
+            { doing = "Downloading"; fraction = Some 0.5; stoppable = true });
+        go_back = (fun v -> does c ("go back " ^ v.state) ());
+        retry = does c "retry";
+        keep_running = does c "keep";
+        restart = does c "restart";
+        settings = (fun () -> { check_daily = true; versions_to_keep = 2 });
+        set_settings = (fun _settings -> Ok ());
+      };
+    flag =
+      (fun name ~default ->
+        let value, set =
+          R.create_signal (default || String.equal name "show libraries")
+        in
+        ( value,
+          fun answer ->
+            R.set set answer;
+            Ok () ));
+    remixes =
+      (let folder = c.remixes in
+       {
+         add = Remixes.add ~folder;
+         save = Remixes.save;
+         new_id = (fun () -> "made");
+         stock = (fun () -> c.stock);
+         all = (fun () -> Remixes.all ~folder);
+         delete = Remixes.delete ~folder;
+         icon = Remixes.icon ~folder;
+         preview = Remixes.preview ~folder;
+         is_mine = Remixes.is_mine ~folder;
+         keep = Remixes.keep ~folder;
+         changed = Remixes.changed ~folder;
+         set_changed = Remixes.set_changed ~folder;
+       });
+    wait;
+  }
+
+(* The screen once [ready], or as it is after two seconds, for the check to
+   show. *)
+let wait_for = ref (fun (_ : Headless.t) (_ : unit -> bool) -> ())
+
+let contains part text =
+  let n = String.length part in
+  let rec at i =
+    i + n <= String.length text
+    && (String.equal (String.sub text i n) part || at (i + 1))
+  in
+  at 0
+
+let shows t text =
+  !wait_for t (fun () -> contains text (Headless.screen t));
+  if not (contains text (Headless.screen t)) then
+    Alcotest.failf "no %S on:\n%s" text (Headless.screen t)
+
+let hides t text =
+  !wait_for t (fun () -> not (contains text (Headless.screen t)));
+  if contains text (Headless.screen t) then
+    Alcotest.failf "%S still on:\n%s" text (Headless.screen t)
+
+let did t c expected =
+  !wait_for t (fun () -> List.equal String.equal expected (List.rev c.done_));
+  Alcotest.(check (list string)) "done" expected (List.rev c.done_)
+
+let running c f () =
+  Eio_main.run @@ fun env ->
+  let clock = Eio.Stdenv.mono_clock env in
+  let moment = Mtime.Span.(2 * ms) in
+  (wait_for :=
+     fun t ready ->
+       let rec go tries =
+         Headless.settle t;
+         if (not (ready ())) && tries > 0 then begin
+           Eio.Time.Mono.sleep_span clock moment;
+           go (tries - 1)
+         end
+       in
+       go 1000);
+  let wait _span = Eio.Time.Mono.sleep_span clock moment in
+  let on = screens c ~wait in
+  let repositories, entries =
+    Result.fold ~ok:Fun.id ~error:(fun _ -> ([], [])) (load c ())
+  in
+  Headless.run (Bento_screens.Browser.make on ~repositories ~entries) f
+
+(* Finds a package and opens its page. *)
+let opened t name =
+  Headless.edit t ~label:"Search:" name;
+  Headless.settle t;
+  Headless.press t (String.capitalize_ascii name);
+  Headless.settle t
+
+let test name ?(with_ = fun _c -> ()) f =
+  Alcotest.test_case name `Quick (fun () ->
+      let c = computer () in
+      with_ c;
+      running c (fun t -> f t c) ())
+
+let removed_and_returned =
+  test "a package goes, and returns from its copy" (fun t c ->
+      opened t "wifi";
+      Headless.press t "Uninstall";
+      did t c [ "save wifi"; "uninstall wifi" ];
+      shows t {|button "Install"|};
+      Headless.press t "Install";
+      did t c [ "save wifi"; "uninstall wifi"; "install wifi" ];
+      shows t {|button "Uninstall"|})
+
+let none_without_a_copy =
+  test "one that cannot be copied stays"
+    ~with_:(fun c -> c.save_fails <- Some "the disk is full")
+    (fun t c ->
+      opened t "wifi";
+      Headless.press t "Uninstall";
+      shows t "Nothing was changed";
+      shows t "the disk is full";
+      did t c [];
+      shows t {|button "Uninstall"|})
+
+let no_uninstall_of_the_core =
+  test "the system's core has no Uninstall" (fun t _c ->
+      opened t "haiku";
+      shows t "haiku itself";
+      hides t {|button "Uninstall"|})
+
+let taken_along how =
+ fun c ->
+  c.plan <- (fun _change names -> { install = []; uninstall = how @ names })
+
+let refused_for_the_core =
+  test "nor does one it needs go" ~with_:(taken_along [ "haiku" ]) (fun t c ->
+      opened t "nano";
+      Headless.press t "Uninstall";
+      shows t "nano cannot be uninstalled: that would uninstall haiku.";
+      did t c [])
+
+let asked_first =
+  test "others are taken along only when told to"
+    ~with_:(taken_along [ "wifi" ]) (fun t c ->
+      opened t "nano";
+      Headless.press t "Uninstall";
+      shows t "wifi needs nano";
+      Headless.press t "Keep nano";
+      hides t "wifi needs nano";
+      did t c [];
+      Headless.press t "Uninstall";
+      shows t "wifi needs nano";
+      Headless.press t "Uninstall both";
+      did t c [ "save wifi"; "save nano"; "uninstall nano" ])
+
+let with_offer c = c.offered <- [ package "zip" ]
+
+let install_taking_away =
+  test "an install that takes another away asks"
+    ~with_:(fun c ->
+      with_offer c;
+      c.plan <-
+        (fun _change names -> { install = names; uninstall = [ "nano" ] }))
+    (fun t c ->
+      opened t "zip";
+      Headless.press t "Install";
+      shows t "For zip to be installed, nano must be uninstalled.";
+      Headless.press t "Cancel";
+      hides t "must be uninstalled";
+      did t c [];
+      Headless.press t "Install";
+      shows t "must be uninstalled";
+      Headless.press t "Uninstall";
+      did t c [ "save nano"; "install zip" ])
+
+let install_replacing_the_system =
+  test "an install never replaces the system"
+    ~with_:(fun c ->
+      with_offer c;
+      c.plan <-
+        (fun _change names ->
+          { install = "haiku" :: names; uninstall = [ "haiku" ] }))
+    (fun t c ->
+      opened t "zip";
+      Headless.press t "Install";
+      shows t "only an update of air/OS does";
+      did t c [])
+
+let change_that_fails =
+  test "a change that fails says why, and can be tried again"
+    ~with_:(fun c ->
+      with_offer c;
+      c.change_fails <- Some "no room")
+    (fun t c ->
+      opened t "zip";
+      Headless.press t "Install";
+      shows t "no room";
+      did t c [];
+      c.change_fails <- None;
+      Headless.press t "Install";
+      did t c [ "install zip" ];
+      hides t "no room")
+
+let version ?(current = false) ?(title = "air/OS 1 December 2026, 10:00") state
+    : S.Version.t =
+  {
+    state;
+    title;
+    revision = "hrev1";
+    installed = "1 Dec 2026";
+    release = state;
+    current;
+    running = current;
+    bootable = true;
+    failed = false;
+  }
+
+let system ?(paused = false) condition : S.system =
+  {
+    title = "air/OS 9 December 2026, 10:00";
+    revision = "hrev2";
+    versions =
+      [
+        version "" ~current:true ~title:"air/OS 9 December 2026, 10:00";
+        version "old";
+      ];
+    condition;
+    paused;
+  }
+
+let at ?paused condition c = c.system <- Some (system ?paused condition)
+
+let blocked_until_restart =
+  test "nothing changes while air/OS waits for a restart"
+    ~with_:(at Restart_needed) (fun t c ->
+      opened t "nano";
+      Headless.press t "Uninstall";
+      shows t "air/OS has a change to finish first";
+      did t c [])
+
+let release : S.release =
+  {
+    id = "new";
+    title = "air/OS 10 December 2026, 10:00";
+    revision = "hrev3";
+    download = "47.0 MiB";
+    notes = "";
+    packages = [];
+  }
+
+let newer ?paused c =
+  at ?paused Current c;
+  c.found <- Ok (Newer release)
+
+let system_page t =
+  Headless.select t "Updates";
+  Headless.settle t;
+  shows t {|"air/OS"|};
+  Headless.press t "air/OS";
+  Headless.settle t
+
+(* By the card's button: the Package menu has an Update of its own. *)
+let start_update t =
+  shows t "Updates (1)";
+  Headless.select t "Updates (1)";
+  Headless.settle t;
+  Headless.press t ("Update to " ^ release.title);
+  Headless.settle t
+
+let queued_is_blocked =
+  test "nor what waited for an update to install" ~with_:newer (fun t c ->
+      let installed, finish = Eio.Promise.create () in
+      c.install <-
+        (fun () ->
+          Eio.Promise.await installed;
+          Ok ());
+      start_update t;
+      did t c [ "install new" ];
+      opened t "wifi";
+      Headless.press t "Uninstall";
+      shows t "Waiting for another change to finish";
+      at Restart_needed c;
+      Eio.Promise.resolve finish ();
+      shows t "air/OS has a change to finish first";
+      did t c [ "install new" ])
+
+let update_paused =
+  test "an update is paused, and resumed" ~with_:newer (fun t c ->
+      let stopped, stop = Eio.Promise.create () in
+      c.install <-
+        (fun () ->
+          Eio.Promise.await stopped;
+          Error `Cancelled);
+      start_update t;
+      Headless.press t "air/OS";
+      shows t {|button "Pause"|};
+      Headless.press t "Pause";
+      did t c [ "install new"; "cancel" ];
+      newer ~paused:true c;
+      Eio.Promise.resolve stop ();
+      shows t {|button "Resume"|};
+      c.install <-
+        (fun () ->
+          at Restart_needed c;
+          Ok ());
+      Headless.press t "Resume";
+      shows t {|button "Restart"|};
+      hides t {|button "Pause"|};
+      Headless.press t "Restart";
+      did t c [ "install new"; "cancel"; "install new"; "restart" ])
+
+let update_fails =
+  test "an update that fails says why"
+    ~with_:(fun c ->
+      newer c;
+      c.install <- (fun () -> Error (`System_update "The disk is full.")))
+    (fun t _c ->
+      start_update t;
+      Headless.press t "air/OS";
+      shows t "The disk is full.";
+      shows t {|button "Update"|})
+
+let no_network =
+  test "no network is told of"
+    ~with_:(fun c ->
+      at Current c;
+      c.found <- Error (`System_update "No network"))
+    (fun t _c ->
+      Headless.select t "Installed (3)";
+      Headless.settle t;
+      Headless.press t "air/OS";
+      shows t "No network";
+      shows t {|button "Look for a new version"|})
+
+let up_to_date =
+  test "a look that finds nothing newer says so" ~with_:(at Current)
+    (fun t _c ->
+      Headless.select t "Installed (3)";
+      Headless.settle t;
+      Headless.press t "air/OS";
+      Headless.press t "Look for a new version";
+      shows t "air/OS is up to date.")
+
+let emptied_section =
+  test "a section left with nothing to show is left"
+    ~with_:(fun c -> c.offered <- [ package "airos_lame"; package "git" ])
+    (fun t _c ->
+      Headless.select t "Development (1)";
+      Headless.settle t;
+      Headless.select t "Audio (1)";
+      Headless.settle t;
+      shows t "airos_lame itself";
+      Headless.press t "All packages";
+      hides t "Audio";
+      shows t "git itself";
+      shows t "> Development (1)")
+
+let each_state =
+  List.map
+    (fun (name, condition, button, expected) ->
+      test name ~with_:(at condition) (fun t c ->
+          system_page t;
+          Headless.press t button;
+          did t c expected))
+    [
+      ( "one that did not start is removed",
+        S.Version.Did_not_start,
+        "Remove the update",
+        [ "keep" ] );
+      ( "or tried again",
+        Did_not_start,
+        "Restart and try again",
+        [ "retry"; "restart" ] );
+      ("one cut short is repaired", Cut_short, "Repair", [ "keep" ]);
+      ("an older version is kept", Older, "Keep this version", [ "keep" ]);
+      ("or left", Older, "Restart into the current version", [ "restart" ]);
+    ]
+
+let gone_back_to =
+  test "an older version is gone back to, once agreed" ~with_:(at Current)
+    (fun t c ->
+      Headless.select t "Installed (3)";
+      Headless.settle t;
+      Headless.press t "air/OS";
+      shows t "1 December 2026";
+      Headless.press t "1 December 2026, 10:00";
+      shows t "Go back to air/OS 1 December 2026, 10:00?";
+      hides t "Restart once";
+      Headless.press t "Cancel";
+      hides t "Go back to";
+      did t c [];
+      Headless.press t "1 December 2026, 10:00";
+      shows t "Go back to";
+      Headless.press t "Go back";
+      did t c [ "go back old" ])
+
+let remix : Remix.t =
+  {
+    id = "r";
+    revision = 1;
+    name = "Ada's";
+    author = "Ada";
+    description = "Less clutter.";
+    icon = None;
+    preview = None;
+    uninstall = [ "nano"; "gone"; "openssh" ];
+    install =
+      [
+        { package = "zip"; repository = "far" };
+        { package = "wifi"; repository = "far" };
+        { package = "lost"; repository = "far" };
+        { package = "other"; repository = "elsewhere" };
+      ];
+    unsupported = [];
+  }
+
+(* Opens a remix from a file, as from the Open… button. *)
+let opens t (r : Remix.t) =
+  let path = Filename.temp_file "try" ".remix" in
+  Out_channel.with_open_bin path (fun c ->
+      Out_channel.output_string c
+        (Result.fold ~ok:Fun.id ~error:(fun _ -> "") (Remix.to_string r)));
+  Headless.select t "Remixes";
+  Headless.settle t;
+  Headless.press t "Open…";
+  Headless.settle t;
+  Headless.choose_files t [ path ];
+  Headless.settle t
+
+let remix_shown =
+  test "opened, it changes nothing and says what it would" ~with_:with_offer
+    (fun t c ->
+      opens t remix;
+      List.iter (shows t)
+        [
+          "Says it is by Ada";
+          "far does not offer it";
+          "you do not have the repository elsewhere";
+          "Already done (2)";
+          "Not possible (3)";
+          "2 of 2 changes chosen";
+          "stays, as the system needs it";
+        ];
+      hides t "Undo remix";
+      did t c [])
+
+let remix_round =
+  test "applied, and undone" ~with_:with_offer (fun t c ->
+      opens t remix;
+      Headless.press t "Apply remix";
+      did t c [ "install zip"; "save nano"; "uninstall nano" ];
+      shows t "Undo remix";
+      hides t {|button "Delete"|};
+      shows t {|button "Apply remix" disabled|};
+      Headless.press t "Undo remix";
+      did t c
+        [
+          "install zip";
+          "save nano";
+          "uninstall nano";
+          "install nano";
+          "save zip";
+          "uninstall zip";
+        ];
+      hides t "Undo remix";
+      shows t {|button "Delete"|})
+
+let remix_left_out =
+  test "what is left out is not changed" ~with_:with_offer (fun t c ->
+      opens t remix;
+      Headless.press t "Nano";
+      Headless.press t "Apply remix";
+      did t c [ "install zip" ])
+
+let remix_goes_on =
+  test "a part that fails leaves nothing to undo"
+    ~with_:(fun c ->
+      with_offer c;
+      c.change_fails <- Some "no room")
+    (fun t c ->
+      opens t remix;
+      Headless.press t "Apply remix";
+      shows t "Could not uninstall nano";
+      hides t "Undo remix";
+      did t c [ "save nano" ])
+
+let remix_never_the_core =
+  test "nor takes what the system needs along"
+    ~with_:(fun c ->
+      c.installed <- package "openssh" :: c.installed;
+      c.plan <-
+        (fun _change names -> { install = []; uninstall = "openssh" :: names }))
+    (fun t c ->
+      opens t { remix with install = [] };
+      Headless.press t "Apply remix";
+      shows t "openssh needs nano";
+      Headless.press t "Uninstall both";
+      shows t "It would take away openssh";
+      hides t "Undo remix";
+      Alcotest.(check bool)
+        "kept" true
+        (List.exists (named [ "openssh" ]) c.installed))
+
+let app name = { (package name) with provides = [ "app:" ^ name ] }
+
+(* Wifi uninstalled; an app and a tool installed from a repository, and
+   another from a file. *)
+let with_changes c =
+  c.offered <- [ app "paint"; package "zip" ];
+  c.installed <-
+    [ package "nano"; package "haiku"; app "paint"; package "zip"; app "mine" ]
+
+let making t =
+  Headless.select t "Remixes";
+  Headless.settle t;
+  Headless.press t "Make a remix…";
+  Headless.settle t
+
+let next t =
+  Headless.press t "Next";
+  Headless.settle t
+
+let previous t =
+  Headless.press t "Previous";
+  Headless.settle t
+
+(* Past the steps that choose, however many there are. *)
+let rec finish t =
+  if contains {|button "Next"|} (Headless.screen t) then begin
+    next t;
+    finish t
+  end
+
+let made c =
+  List.find_opt
+    (fun (r : Remix.t) -> String.equal r.id "made")
+    (Remixes.all ~folder:c.remixes)
+
+let remix_made =
+  test "one is made of what differs" ~with_:with_changes (fun t c ->
+      making t;
+      List.iter (shows t)
+        [
+          "> Apps to remove (1)";
+          "- Apps to add (1)";
+          "- Command-line tools";
+          "- Save";
+          "wifi";
+        ];
+      List.iter (hides t) [ "Nano"; "Zip" ];
+      next t;
+      List.iter (shows t) [ "Paint"; "1 more came from no repository" ];
+      List.iter (hides t) [ "wifi"; "Zip" ];
+      next t;
+      Headless.press t "Zip";
+      shows t "Command-line tools (1)";
+      next t;
+      shows t "Uninstalls 1, installs 2";
+      hides t {|button "Next"|};
+      Headless.edit t ~label:"" "My air/OS";
+      Headless.settle t;
+      Headless.press t "Save";
+      shows t {|heading "My air/OS"|};
+      match made c with
+      | None -> Alcotest.fail "not kept"
+      | Some r ->
+          Alcotest.(check (list string)) "uninstalls" [ "wifi" ] r.uninstall;
+          Alcotest.(check (list string))
+            "installs" [ "paint"; "zip" ]
+            (List.map (fun (i : Remix.install) -> i.package) r.install))
+
+let remix_sections =
+  test "a section gone back to is as it was left" ~with_:with_changes
+    (fun t _c ->
+      making t;
+      Headless.press t "wifi";
+      Headless.settle t;
+      Headless.select t "Save";
+      shows t "Installs 1";
+      hides t "Uninstalls";
+      previous t;
+      shows t "Zip";
+      Headless.select t "Apps to add (1)";
+      Headless.press t "Paint";
+      Headless.settle t;
+      finish t;
+      shows t "Nothing is chosen yet";
+      Headless.press t "Cancel";
+      hides t "Apps to remove")
+
+let remix_card =
+  test "applied and undone from its card" ~with_:with_offer (fun t c ->
+      opens t remix;
+      Headless.select t "Remixes";
+      Headless.settle t;
+      Headless.press t "Apply Ada's";
+      Headless.settle t;
+      did t c [];
+      Headless.press t "Apply";
+      did t c [ "install zip"; "save nano"; "uninstall nano" ];
+      Headless.press t "Undo Ada's";
+      Headless.settle t;
+      Headless.press t "Undo";
+      did t c
+        [
+          "install zip";
+          "save nano";
+          "uninstall nano";
+          "install nano";
+          "save zip";
+          "uninstall zip";
+        ])
+
+let saved t c =
+  finish t;
+  Headless.press t "Save";
+  shows t "Delete";
+  match made c with Some r -> r | None -> Alcotest.fail "not kept"
+
+let remix_edited =
+  test "one's own, edited, is a new revision of it" ~with_:with_changes
+    (fun t c ->
+      making t;
+      let first = saved t c in
+      Headless.press t "Edit";
+      Headless.settle t;
+      List.iter (shows t) [ "Edit remix"; "wifi" ];
+      next t;
+      Headless.press t "Paint";
+      next t;
+      Headless.press t "Zip";
+      Headless.settle t;
+      let second = saved t c in
+      Alcotest.(check string) "the same" first.id second.id;
+      Alcotest.(check int) "later" 2 second.revision;
+      Alcotest.(check (list string)) "still" [ "wifi" ] second.uninstall;
+      Alcotest.(check (list string))
+        "the other" [ "zip" ]
+        (List.map (fun (i : Remix.install) -> i.package) second.install);
+      Headless.press t "Edit";
+      Headless.settle t;
+      Alcotest.(check int) "again" 3 (saved t c).revision)
+
+let remix_edit_left =
+  test "an edit cancelled changes nothing" ~with_:with_changes (fun t c ->
+      making t;
+      ignore (saved t c : Remix.t);
+      Headless.press t "Edit";
+      Headless.settle t;
+      next t;
+      Headless.press t "Paint";
+      finish t;
+      hides t "Uninstalls 1, installs";
+      Headless.press t "Cancel";
+      hides t "Edit remix";
+      shows t "Delete";
+      shows t {|heading "My remix"|};
+      Headless.press t "Edit";
+      Headless.settle t;
+      finish t;
+      shows t "Uninstalls 1, installs 1")
+
+let remix_shared =
+  test "one is shared as a file" ~with_:with_offer (fun t c ->
+      opens t remix;
+      let path = Filename.concat c.remixes "given.file" in
+      Headless.press t "Share…";
+      Headless.settle t;
+      Headless.choose_files t [ path ];
+      !wait_for t (fun () -> Sys.file_exists path);
+      match
+        Remix.of_string (In_channel.with_open_bin path In_channel.input_all)
+      with
+      | Ok r -> Alcotest.(check string) "the same" remix.id r.id
+      | Error e -> Alcotest.fail (Remix.error_to_string e))
+
+let remix_edited_others =
+  test "another's, edited, is a new one" ~with_:ignore (fun t c ->
+      opens t { remix with install = []; description = "Theirs.\nAll of it." };
+      Headless.press t "Edit";
+      Headless.settle t;
+      let r = saved t c in
+      Alcotest.(check string) "its own" "made" r.id;
+      Alcotest.(check string) "about" "Theirs.\nAll of it." r.description;
+      Alcotest.(check int) "from the first" 1 r.revision;
+      Alcotest.(check (list string)) "kept" remix.uninstall r.uninstall)
+
+let remix_unknown =
+  test "nor is any where air/OS does not say what it came with"
+    ~with_:(fun c ->
+      with_changes c;
+      c.stock <- None)
+    (fun t _c ->
+      making t;
+      shows t "cannot tell what you changed";
+      hides t "Paint")
+
+let remix_deleted =
+  test "deleted, it has no page" (fun t _c ->
+      opens t remix;
+      Headless.press t "Delete";
+      Headless.settle t;
+      shows t "Delete “Ada's”?";
+      Headless.press t "Cancel";
+      Headless.settle t;
+      shows t "Apply remix";
+      Headless.press t "Delete";
+      Headless.settle t;
+      Headless.press t "Delete remix";
+      hides t "Apply remix";
+      hides t "Ada's")
+
+let remix_refused =
+  test "a file that is not one says so" (fun t _c ->
+      opens t { remix with id = "../x" };
+      shows t "is not a remix")
+
+let () =
+  Alcotest.run "screens"
+    [
+      ( "packages",
+        [
+          removed_and_returned;
+          none_without_a_copy;
+          no_uninstall_of_the_core;
+          refused_for_the_core;
+          asked_first;
+          install_taking_away;
+          install_replacing_the_system;
+          change_that_fails;
+          emptied_section;
+        ] );
+      ( "remixes",
+        [
+          remix_shown;
+          remix_round;
+          remix_left_out;
+          remix_goes_on;
+          remix_never_the_core;
+          remix_made;
+          remix_unknown;
+          remix_sections;
+          remix_card;
+          remix_edited;
+          remix_edited_others;
+          remix_edit_left;
+          remix_shared;
+          remix_deleted;
+          remix_refused;
+        ] );
+      ( "air/OS",
+        [
+          blocked_until_restart;
+          queued_is_blocked;
+          update_paused;
+          update_fails;
+          no_network;
+          gone_back_to;
+          up_to_date;
+        ]
+        @ each_state );
+    ]

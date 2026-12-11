@@ -1,0 +1,1459 @@
+(* Bento's window, as Games' library: its own sections and
+   the categories on the left, their apps and command-line tools as cards
+   on the right; a search of every package, and a page for each, from which
+   it is installed or uninstalled.
+   The catalogue is read from the local caches before the window opens, so
+   it opens with everything in it, and again after each change; looking for
+   updates fetches the caches again, at start unless the settings say not.
+
+   Changes are made one at a time, in the order asked: one asked while
+   another runs waits for it, and browsing goes on meanwhile. *)
+
+open Guitype
+module R = Reactive
+module C = Catalogue
+module Names = Map.Make (String)
+
+(* Where a change asked for has got to. *)
+type stage =
+  | Waiting
+  | Preparing  (** Working out what else the change takes along. *)
+  | Checking  (** The repositories' checksums, fetched before anything. *)
+  | Downloading of { package : string; fraction : float }
+  | Applying
+
+type task = { change : Package_kit.change; stage : stage }
+
+(* A change that did not come off, and why, for its package's page. *)
+type failure = { attempted : Package_kit.change; why : string }
+
+(* What is being done to the repositories, as a person reads it. *)
+type repository_status = Idle | Working of string
+
+(* What the last look for updates came to. *)
+type look = Not_yet | Looked | Failed of string
+
+type model = {
+  computer : Computer.packages;
+  entries : C.entry list R.accessor;
+  set_entries : C.entry list R.setter;
+  tasks : task Names.t R.accessor;
+  set_tasks : task Names.t R.setter;
+  failures : failure Names.t R.accessor;
+  set_failures : failure Names.t R.setter;
+  repositories : Package_kit.repository list R.accessor;
+  set_repositories : Package_kit.repository list R.setter;
+  repository_status : repository_status R.accessor;
+  set_repository_status : repository_status R.setter;
+  look : look R.accessor;
+  set_look : look R.setter;
+  system : System_page.t;
+  pause : unit -> unit;  (** Before something is tried again. *)
+  turn : float R.accessor;  (** Of the rings of changes that go on. *)
+  one_at_a_time : Eio.Mutex.t;
+}
+
+let reload m =
+  Result.map
+    (fun (repositories, entries) ->
+      R.set m.set_repositories repositories;
+      R.set m.set_entries entries)
+    (m.computer.load ())
+
+let find name entries =
+  List.find_opt (fun (e : C.entry) -> String.equal e.package.name name) entries
+
+let verb = function
+  | Package_kit.Install -> "install"
+  | Uninstall -> "uninstall"
+  | Update -> "update"
+
+(* Everyday words for what went wrong: what it means where it is known,
+   Package Kit's own words where it is not. *)
+let failure change names = function
+  | `Declined -> None
+  | `Package_kit message -> (
+      match C.missing message with
+      | Some needed ->
+          Some
+            (Printf.sprintf
+               "%s cannot be %s: it needs %s, which none of your repositories \
+                offers."
+               (Decision.and_list names)
+               (match change with
+               | Package_kit.Install -> "installed"
+               | Update -> "updated"
+               | Uninstall -> "uninstalled")
+               needed)
+      | None ->
+          Some
+            (Printf.sprintf "Could not %s %s. Package Kit says: %s"
+               (verb change) (Decision.and_list names) message))
+
+(* A package file is named name-version-revision-architecture.hpkg, and a
+   package's name has no hyphen. *)
+let package_of_file file =
+  match String.index_opt file '-' with
+  | Some i -> String.sub file 0 i
+  | None -> file
+
+let stage_text change = function
+  | Waiting -> "Waiting for another change to finish"
+  | Preparing -> ""
+  | Checking -> "Checking the repositories"
+  | Downloading { package; _ } -> "Downloading " ^ package_of_file package
+  | Applying -> (
+      match change with
+      | Package_kit.Install -> "Installing"
+      | Uninstall -> "Uninstalling"
+      | Update -> "Updating")
+
+(* The checksums are fetched as packages are, under their own names. *)
+let stage_of_progress : Package_kit.progress -> stage = function
+  | Downloading { package; fraction } ->
+      if String.ends_with ~suffix:".hpkg" package then
+        Downloading { package; fraction }
+      else Checking
+  | Applying -> Applying
+
+let set_stage m name stage =
+  R.update m.set_tasks
+    (Names.update name (Option.map (fun t -> { t with stage })))
+
+(* Whether a change goes on, asked of the person where it is theirs to say.
+   What it takes away has a copy kept first, or does not go. [along] may go
+   without asking, and [agree] has the last word. *)
+let confirm m ~ask ~along ~agree change names (plan : Package_kit.plan) =
+  let refuse why =
+    List.iter
+      (fun name ->
+        R.update m.set_failures (Names.add name { attempted = change; why }))
+      names;
+    false
+  in
+  let is_local name =
+    List.exists
+      (fun (r : Package_kit.repository) ->
+        String.equal r.name name
+        && Option.is_some (Package_kit.local_folder r.base_url))
+      (R.get m.repositories)
+  in
+  let go_on () =
+    let gone = C.to_save ~is_local (R.get m.entries) (Decision.removed plan) in
+    match m.computer.save gone with
+    | Ok () -> Result.fold ~ok:(fun () -> true) ~error:refuse (agree plan)
+    | Error e ->
+        refuse
+          (Printf.sprintf
+             "Nothing was changed: Bento keeps a copy of what it uninstalls, \
+              and could not, as %s."
+             (Saved.error_to_string e))
+  in
+  let others = List.filter (fun name -> not (List.mem name names)) along in
+  let asked_about : Package_kit.plan =
+    {
+      plan with
+      uninstall =
+        List.filter (fun name -> not (List.mem name others)) plan.uninstall;
+    }
+  in
+  match Decision.make ~ask change names asked_about with
+  | Go -> go_on ()
+  | Refuse why -> refuse why
+  | Ask { text; keep; go; grave } ->
+      let kind : Dialog.kind option = if grave then Some Warning else None in
+      Dialog.alert ?kind ~text ~buttons:[ (keep, false); (go, true) ] ()
+      && go_on ()
+
+(* One change of [names] together: an update of all of them, or of one. To
+   [ask] is for an uninstall that a slip of the mouse could start. Waits for
+   its turn and until it is made: whether it was. *)
+let change_now ?(ask = false) ?(along = []) ?(agree = fun _plan -> Ok ()) m
+    change names =
+  let each f = List.iter f names in
+  let fail why =
+    each (fun name ->
+        R.update m.set_failures (Names.add name { attempted = change; why }))
+  in
+  let unsettled () =
+    let is = System_page.unsettled m.system in
+    if is then fail "air/OS has a change to finish first: see it in Updates.";
+    is
+  in
+  if unsettled () then false
+  else begin
+    each (fun name ->
+        R.update m.set_failures (Names.remove name);
+        R.update m.set_tasks (Names.add name { change; stage = Waiting }));
+    Eio.Mutex.use_ro m.one_at_a_time (fun () ->
+        let made =
+          (* air/OS may have been changed while this waited. *)
+          (not (unsettled ()))
+          && begin
+            let first : stage =
+              match change with
+              | Install | Update -> Checking
+              | Uninstall -> Preparing
+            in
+            each (fun name -> set_stage m name first);
+            let result =
+              m.computer.change change names
+                ~confirm:(confirm m ~ask ~along ~agree change names)
+                ~on_progress:(fun p ->
+                  let stage = stage_of_progress p in
+                  each (fun name -> set_stage m name stage))
+            in
+            match result with
+            | Ok () ->
+                Result.iter_error
+                  (fun e -> fail (Package_kit.error_to_string e))
+                  (reload m);
+                true
+            | Error e ->
+                Option.iter fail (failure change names e);
+                false
+          end
+        in
+        each (fun name -> R.update m.set_tasks (Names.remove name));
+        made)
+  end
+
+let request ?ask m change names =
+  App.fork (fun () -> ignore (change_now ?ask m change names : bool))
+
+(* Asked from a fiber of its own, as a dialog is. *)
+let tell text = Dialog.alert ~kind:Stop ~text ~buttons:[ ("OK", ()) ] ()
+
+(* Adding, removing or refreshing repositories rewrites what the catalogue
+   reads, as a change of packages does, so they take turns. A failure is
+   told once the turn is over, so its alert holds up no change. *)
+let repository_work m ~doing ~on_failure work =
+  R.set m.set_repository_status (Working doing);
+  App.fork (fun () ->
+      let result =
+        Eio.Mutex.use_ro m.one_at_a_time (fun () ->
+            let result =
+              Result.bind (work ()) (fun () ->
+                  Result.map_error Package_kit.error_to_string (reload m))
+            in
+            R.set m.set_repository_status Idle;
+            result)
+      in
+      Result.iter_error on_failure result)
+
+(* Each repository is asked, though one before it did not answer. *)
+let look_for_updates m =
+  System_page.look m.system;
+  (* A server's name is now and then not found, and is the next time. *)
+  let rec refresh tries (r : Package_kit.repository) =
+    match m.computer.refresh r.name with
+    | Ok () -> None
+    | Error _ when tries > 1 ->
+        m.pause ();
+        refresh (tries - 1) r
+    | Error e ->
+        Some
+          (Printf.sprintf
+             "Could not reach %s, so what it offers may be newer than shown. %s"
+             r.name
+             (Package_kit.error_to_string e))
+  in
+  repository_work m ~doing:"Looking for updates…"
+    ~on_failure:(fun why -> R.set m.set_look (Failed why))
+    (fun () ->
+      match List.filter_map (refresh 4) (R.get m.repositories) with
+      | [] ->
+          R.set m.set_look Looked;
+          Ok ()
+      | why :: _ ->
+          Result.bind
+            (Result.map_error Package_kit.error_to_string (reload m))
+            (fun () -> Error why))
+
+(* What a card says under the summary: how a change is getting on, that
+   one failed, or that the package is installed. *)
+let card_status m (e : C.entry) =
+  match Names.find_opt e.package.name (R.get m.tasks) with
+  | Some { change; stage } -> (
+      match stage_text change stage with
+      | "" -> stage_text change Applying
+      | text -> text)
+  | None -> (
+      match (Names.find_opt e.package.name (R.get m.failures), e.status) with
+      | Some { attempted; _ }, _ -> "Could not " ^ verb attempted
+      | None, Installed _ -> "Installed"
+      | None, Updatable _ -> "Update available"
+      | None, Available -> "")
+
+(* What a card's button does. *)
+let card_change (e : C.entry) : Package_kit.change option =
+  match e.status with
+  | Available -> Some Install
+  | Updatable _ -> Some Update
+  | Installed _ ->
+      if Decision.can_uninstall e.package.name then Some Uninstall else None
+
+(* How far the change of a card's package has got, as its button shows it. *)
+let card_progress m (e : C.entry) : Icon_button.progress =
+  match Names.find_opt e.package.name (R.get m.tasks) with
+  | None -> Ready
+  | Some { stage = Waiting; _ } -> Filled 0.
+  | Some { stage = Downloading { fraction; _ }; _ } -> Filled fraction
+  | Some { stage = Preparing | Checking | Applying; _ } ->
+      Turning (R.get m.turn)
+
+let apps_folder = "/boot/system/apps"
+
+(* An installed app's file in the apps folder: its name is the package's
+   app: but for case, which Haiku drops from a resolvable. *)
+let app_file (e : C.entry) =
+  match (C.is_installed e, C.app_name e.package) with
+  | true, Some name -> (
+      let wanted = String.map (function ' ' -> '_' | c -> c) name in
+      match Sys.readdir apps_folder with
+      | files ->
+          Array.find_opt
+            (fun file ->
+              String.equal wanted
+                (String.lowercase_ascii
+                   (String.map (function ' ' -> '_' | c -> c) file)))
+            files
+      | exception Sys_error _ -> None)
+  | (true | false), _ -> None
+
+(* The program Open starts: an installed app's, but Bento's own, which
+   runs already. *)
+let program e =
+  if String.equal e.C.package.name C.own then None
+  else Option.map (Filename.concat apps_folder) (app_file e)
+
+let can_open e = Option.is_some (program e)
+
+let start path =
+  match Program.start path with
+  | Ok () -> ()
+  | Error why ->
+      tell
+        (Printf.sprintf "Bento could not open %s: %s" (Filename.basename path)
+           (Program.error_to_string why))
+
+let open_app e = Option.iter start (program e)
+
+(* An installed app's name as its file has it; the rest as the catalogue
+   says. *)
+let title e = match app_file e with Some file -> file | None -> C.title e
+
+(* The pictures of an entry its repository carries, where that is on this
+   computer. *)
+let pictures m (e : C.entry) =
+  match e.source with
+  | Local | Saved -> C.no_pictures
+  | Repository name ->
+      List.find_opt
+        (fun (r : Package_kit.repository) -> String.equal r.name name)
+        (R.get m.repositories)
+      |> Fun.flip Option.bind (fun (r : Package_kit.repository) ->
+          Package_kit.local_folder r.base_url)
+      |> Option.fold ~none:C.no_pictures ~some:(fun folder ->
+          C.pictures ~folder e.package.name)
+
+(* An installed app's own icon, as Tracker shows it; another's from its
+   repository, or else the system's for what it is. *)
+let icon_of m (e : C.entry) : Icon.source =
+  match (app_file e, (pictures m e).icon, e.kind) with
+  | Some file, _, App -> File (Filename.concat apps_folder file)
+  | (Some _ | None), Some icon, _ -> Picture icon
+  | None, None, App -> Type "application/x-vnd.Be-elfexecutable"
+  | (Some _ | None), None, Tool -> Type "application/x-vnd.Haiku-Terminal"
+  | (Some _ | None), None, Other -> Type "application/x-vnd.haiku-package"
+
+(* An entry as a tile: its icon, its name over its summary, and whether it
+   is installed, beside a button that changes that. *)
+module Card = struct
+  let make ~model ~entry ~on_open () =
+    let m = R.get model and e () = (R.get entry : C.entry) in
+    <Tile
+      icon=(icon_of m (e ())) on_click=(fun () -> on_open (e ()).package.name)>
+      <Tile.Name>(title (e ()))</Tile.Name>
+      <Tile.Text>(e ()).package.summary</Tile.Text>
+      <Row>
+        <Tile.Text>(card_status m (e ()))</Tile.Text>
+        <Show when_=(Option.is_some (card_change (e ())))>
+          (fun () ->
+            <Icon_button
+              progress=(card_progress m (e ()))
+              sign=(match card_change (e ()) with
+                   | Some Update -> Icon_button.Update
+                   | Some Uninstall -> Uninstall
+                   | Some Install | None -> Install)
+              tip=(Option.fold ~none:""
+                     ~some:(fun change ->
+                       String.capitalize_ascii (verb change)
+                       ^ " "
+                       ^ title (e ()))
+                     (card_change (e ())))
+              on_click=(fun () ->
+                         Option.iter
+                           (fun change ->
+                             request ~ask:true m change [ (e ()).package.name ])
+                           (card_change (e ())))
+            />)
+        </Show>
+      </Row>
+    </Tile>
+end
+
+(* A kind's entries as tiles, while it has any, under its heading when
+   [headed]: where there are others. *)
+module Shelf = struct
+  let make ~model ~title ~headed ~entries ~on_open () =
+    <Show when_=(not (List.is_empty (R.get entries)))>
+      (fun () ->
+        <Column>
+          <Show when_=(R.get headed)>
+            (fun () -> <Heading>(R.get title)</Heading>)
+          </Show>
+          <For
+            layout=(Grid 18.)
+            key=(fun (e : C.entry) -> e.package.name)
+            each=(R.get entries)>
+            (fun entry ->
+              <Card model=(R.get model) entry=(R.get entry) on_open />)
+          </For>
+        </Column>)
+    </Show>
+end
+
+let of_kind kind entries =
+  List.filter
+    (fun (e : C.entry) ->
+      match (e.kind, kind) with
+      | App, C.App | Tool, Tool | Other, Other -> true
+      | (App | Tool | Other), _ -> false)
+    entries
+
+(* Whether entries are of kinds to tell apart. *)
+let several kinds =
+  List.length
+    (List.filter (fun entries -> not (List.is_empty (R.get entries))) kinds)
+  > 1
+
+let installed_only entries = List.filter C.is_installed entries
+
+let updatable entries =
+  List.filter
+    (fun (e : C.entry) ->
+      match e.status with
+      | Updatable _ -> true
+      | Installed _ | Available -> false)
+    entries
+
+(* What the sidebar leads to. Updates holds libraries too, as everything
+   the repositories have newer than what is installed; the rest hold apps
+   and command-line tools, as Bazaar shows apps: libraries and the like are
+   installed with what needs them, and found by search. *)
+type section =
+  | Discover
+  | Installed
+  | Updates
+  | Remixes
+  | Category of C.category
+  | Tools
+
+let same_section a b =
+  match (a, b) with
+  | Discover, Discover
+  | Installed, Installed
+  | Updates, Updates
+  | Remixes, Remixes
+  | Tools, Tools ->
+      true
+  | Category a, Category b ->
+      String.equal (C.category_name a) (C.category_name b)
+  | (Discover | Installed | Updates | Remixes | Category _ | Tools), _ -> false
+
+let in_category category (e : C.entry) =
+  match C.category_of e.package.name with
+  | Some c -> same_section (Category c) (Category category)
+  | None -> false
+
+let of_section section entries =
+  match section with
+  | Discover -> entries
+  | Installed -> installed_only entries
+  | Updates -> updatable entries
+  | Remixes -> []
+  | Category c -> List.filter (in_category c) entries
+  | Tools -> of_kind Tool entries
+
+(* What a section shows: of libraries and the like, only updates, unless
+   the settings say to show them. *)
+let shown_in section ~libraries entries =
+  of_section section entries
+  |> List.filter (fun (e : C.entry) ->
+      match e.kind with
+      | App | Tool -> true
+      | Other -> libraries || same_section section Updates)
+
+(* The system's icons for each section, as Haiku draws those things; Games'
+   own for games. *)
+let section_icon m : section -> Icon.source = function
+  | Discover -> Type "application/x-vnd.haiku-package"
+  | Installed -> Type "application/x-vnd.Be-volume"
+  | Updates -> Type "application/x-vnd.Haiku-SoftwareUpdater"
+  | Remixes -> Type "application/x-vnd.Haiku-Appearance"
+  | Category Audio -> Type "audio"
+  | Category Business -> Type "application/pdf"
+  | Category Development -> Type "text/x-source-code"
+  | Category Education -> Type "application/x-vnd.Be-bookmark"
+  | Category Games -> (
+      match find "games" (R.get m.entries) with
+      | Some e -> icon_of m e
+      | None -> Type "application/x-vnd.sente-game")
+  | Category Graphics -> Type "image"
+  | Category Internet -> Type "text/html"
+  | Category Productivity -> Type "application/x-vnd.Haiku-StyledEdit"
+  | Category Science -> Type "application/x-vnd.Haiku-DeskCalc"
+  | Category System -> Type "application/x-vnd.Haiku-ActivityMonitor"
+  | Category Video -> Type "video"
+  | Tools -> Type "application/x-vnd.Haiku-Terminal"
+
+(* The sidebar's lines: Bento's own sections, then each category that
+   has something to show. *)
+let sidebar m ~libraries =
+  let entries = R.get m.entries in
+  let entry section text =
+    Sidebar.Entry { icon = section_icon m section; text; value = section }
+  in
+  (* With how many it shows, where it shows any. *)
+  let counted section text =
+    entry section
+      (match List.length (shown_in section ~libraries entries) with
+      | 0 -> text
+      | n -> Printf.sprintf "%s (%d)" text n)
+  in
+  let waiting =
+    List.length (shown_in Updates ~libraries entries)
+    + match System_page.newer m.system with Some _ -> 1 | None -> 0
+  in
+  let categories =
+    List.filter_map
+      (fun c ->
+        match shown_in (Category c) ~libraries entries with
+        | [] -> None
+        | _ :: _ -> Some (counted (Category c) (C.category_name c)))
+      C.categories
+  in
+  [
+    Sidebar.Heading "Bento";
+    entry Discover "Discover";
+    counted Installed "Installed";
+    entry Updates
+      (if waiting = 0 then "Updates" else Printf.sprintf "Updates (%d)" waiting);
+    entry Remixes "Remixes";
+    Sidebar.Heading "Categories";
+  ]
+  @ categories
+  @ [ counted Tools "Command-line tools" ]
+
+let keep_flag set answer =
+  match set answer with
+  | Ok () -> ()
+  | Error e -> tell (Setting.error_to_string e)
+
+(* The section the sidebar has selected, as tiles: apps,
+   then command-line tools, and for updates the rest, with Update all. *)
+let section_page m ~section ~libraries ~on_open ~on_system =
+  let all =
+    R.create_memo (fun () ->
+        shown_in (R.get section) ~libraries:(R.get libraries) (R.get m.entries))
+  in
+  let kind k = R.create_memo (fun () -> of_kind k (R.get all)) in
+  let updates () = same_section (R.get section) Updates in
+  let apps = kind App and tools = kind Tool and others = kind Other in
+  let system () = Option.is_some (R.get m.system.system) in
+  let system_waits () = updates () && System_page.pending m.system in
+  (* The way to its older versions. *)
+  let system_installed () =
+    system () && same_section (R.get section) Installed
+  in
+  let headed () =
+    several [ apps; tools; others ] || system_waits () || system_installed ()
+  in
+  let names () = List.map (fun (e : C.entry) -> e.package.name) (R.get all) in
+  let waiting () =
+    List.length (R.get all)
+    + match System_page.newer m.system with Some _ -> 1 | None -> 0
+  in
+  let looking () =
+    System_page.looking m.system
+    || match R.get m.repository_status with Working _ -> true | Idle -> false
+  in
+  let failed () =
+    match (R.get m.look, R.get m.system.look) with
+    | Failed _, _ | _, Failed _ -> true
+    | (Not_yet | Looked), (Not_yet | Looking | Newest _ | Newer _) -> false
+  in
+  let busy () =
+    List.exists (fun name -> Names.mem name (R.get m.tasks)) (names ())
+  in
+  let text () =
+    <Column spacing=No_spacing>
+      <Heading>
+        (match (R.get m.repository_status, R.get m.look, waiting ()) with
+        | Working text, _, _ -> text
+        | Idle, _, _ when System_page.unsettled m.system ->
+            System_page.standing m.system
+        | Idle, _, 1 -> "1 update"
+        | Idle, _, n when n > 0 -> Printf.sprintf "%d updates" n
+        | Idle, _, _ when looking () -> "Looking for updates…"
+        | Idle, _, _ when failed () -> "Could not look for updates"
+        | Idle, (Looked | Failed _), _ -> "Everything is up to date"
+        | Idle, Not_yet, _ -> "Not checked yet")
+      </Heading>
+      <Label>
+        (if system () then "Your apps, tools and libraries, and air/OS itself"
+         else "Your apps, tools and libraries")
+      </Label>
+    </Column>
+  in
+  let actions () =
+    <Row>
+      <Button
+        enabled=(not (looking ())) on_click=(fun () -> look_for_updates m)>
+        "Look for updates"
+      </Button>
+      <Show when_=(not (List.is_empty (R.get all)))>
+        (fun () ->
+          <Button
+            enabled=(not (busy ()))
+            on_click=(fun () -> request m Update (names ()))>
+            "Update all"
+          </Button>)
+      </Show>
+    </Row>
+  in
+  <Scroll document=false border=false>
+    <Show when_=(updates ())>
+      (fun () ->
+        <Column>
+          (Header.make
+             ~icon:(fun () -> section_icon m Updates)
+             ~text:(text ()) ~actions:(actions ()) ())
+          <Show
+            when_=(match R.get m.look with
+                  | Failed _ -> true
+                  | Not_yet | Looked -> false)>
+            (fun () ->
+              <Paragraph>
+                (match R.get m.look with
+                | Failed why -> why
+                | Not_yet | Looked -> "")
+              </Paragraph>)
+          </Show>
+          <Separator />
+        </Column>)
+    </Show>
+    <Show when_=(system_waits () || system_installed ())>
+      (fun () ->
+        <Column>
+          <Heading>"System"</Heading>
+          <For layout=(Grid 18.) key=Fun.id each=[ "air/OS" ]>
+            (fun _ -> <System_page.Card model=m.system on_open=on_system />)
+          </For>
+        </Column>)
+    </Show>
+    <Shelf model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
+    />
+    <Shelf
+      model=m
+      title="Command-line tools"
+      headed=(headed ())
+      entries=(R.get tools)
+      on_open
+    />
+    <Shelf
+      model=m
+      title="Other packages"
+      headed=(headed ())
+      entries=(R.get others)
+      on_open
+    />
+  </Scroll>
+
+(* Every package, libraries too, that the search field finds. *)
+let results_page m ~query ~on_open =
+  let found =
+    R.create_memo (fun () -> C.search (R.get query) (R.get m.entries))
+  in
+  let kind k = R.create_memo (fun () -> of_kind k (R.get found)) in
+  let apps = kind App and tools = kind Tool and others = kind Other in
+  let headed () = several [ apps; tools; others ] in
+  <Scroll document=false border=false>
+    <Label>
+      (match List.length (R.get found) with
+      | 0 -> "Nothing found"
+      | 1 -> "1 package"
+      | n -> Printf.sprintf "%d packages" n)
+    </Label>
+    <Shelf model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
+    />
+    <Shelf
+      model=m
+      title="Command-line tools"
+      headed=(headed ())
+      entries=(R.get tools)
+      on_open
+    />
+    <Shelf
+      model=m
+      title="Other packages"
+      headed=(headed ())
+      entries=(R.get others)
+      on_open
+    />
+  </Scroll>
+
+let kind_text : C.kind -> string = function
+  | App -> "App"
+  | Tool -> "Command-line tool"
+  | Other -> "Package"
+
+let version_text (e : C.entry) =
+  match e.status with
+  | Updatable { installed } ->
+      Printf.sprintf "%s (%s installed)" e.package.version installed
+  | Installed { version } -> version
+  | Available -> e.package.version
+
+(* The page of the package named by [opened], as Games sets out a game's:
+   its picture with its icon and name over it, or those alone; what can be
+   done with it; what it says of itself beside what it is in facts; then
+   its screenshots. Built once, its controls follow whichever package that
+   is. *)
+let package_page m ~opened =
+  let entry =
+    R.create_memo (fun () ->
+        Option.bind (R.get opened) (fun name -> find name (R.get m.entries)))
+  in
+  let field f = Option.fold ~none:"" ~some:f (R.get entry) in
+  let name () = Option.value (R.get opened) ~default:"" in
+  let task () = Names.find_opt (name ()) (R.get m.tasks) in
+  let installed () =
+    Option.fold ~none:false ~some:C.is_installed (R.get entry)
+  in
+  let updatable () =
+    match R.get entry with
+    | Some { status = Updatable _; _ } -> true
+    | Some { status = Installed _ | Available; _ } | None -> false
+  in
+  let downloading () =
+    match task () with
+    | Some { stage = Downloading _; _ } -> true
+    | Some { stage = Waiting | Preparing | Checking | Applying; _ } | None ->
+        false
+  in
+  let pictures =
+    R.create_memo (fun () ->
+        Option.fold ~none:C.no_pictures ~some:(pictures m) (R.get entry))
+  in
+  let pictured () = Option.is_some (R.get pictures).background in
+  let icon () : Icon.source =
+    Option.fold ~none:(Icon.Type "application/x-vnd.haiku-package")
+      ~some:(icon_of m) (R.get entry)
+  in
+  let summary () = field (fun e -> e.package.summary) in
+  let openable () = Option.fold ~none:false ~some:can_open (R.get entry) in
+  let removable () = installed () && Decision.can_uninstall (name ()) in
+  (* One with nothing to do, as Bento's own, leaves no room for it. *)
+  let doable () =
+    openable () || removable () || updatable ()
+    || (not (installed ()))
+    || Option.is_some (task ())
+  in
+  <Scroll border=false>
+    <Show when_=(pictured ())>
+      (fun () ->
+        <Banner
+          background=(R.get pictures).background
+          logo=(R.get pictures).logo
+          icon=(Some (icon ()))>
+          (field title)
+        </Banner>)
+    </Show>
+    <Column margin=true>
+      <Show when_=(not (pictured ()))>
+        (fun () ->
+          Header.make ~icon
+            ~text:
+              <Column spacing=No_spacing>
+                <Title>(field title)</Title>
+                <Label truncate=true>(summary ())</Label>
+              </Column>
+            ())
+      </Show>
+      (* As Games' Play: what can be done first, then how it is going. *)
+      <Show when_=(doable ())>
+        (fun () ->
+          <Row>
+            <Show when_=(openable ())>
+              (fun () ->
+                <Button
+                  enabled=(Option.is_none (task ()))
+                  on_click=(fun () -> Option.iter open_app (R.get entry))>
+                  "Open"
+                </Button>)
+            </Show>
+            <Show when_=(not (installed ()))>
+              (fun () ->
+                <Button
+                  enabled=(Option.is_none (task ()))
+                  on_click=(fun () -> request m Install [ name () ])>
+                  "Install"
+                </Button>)
+            </Show>
+            <Show when_=(updatable ())>
+              (fun () ->
+                <Button
+                  enabled=(Option.is_none (task ()))
+                  on_click=(fun () -> request m Update [ name () ])>
+                  "Update"
+                </Button>)
+            </Show>
+            <Show when_=(removable ())>
+              (fun () ->
+                <Button
+                  enabled=(Option.is_none (task ()))
+                  on_click=(fun () -> request m Uninstall [ name () ])>
+                  "Uninstall"
+                </Button>)
+            </Show>
+            <Label>
+              (match task () with
+              | Some { change; stage } -> stage_text change stage
+              | None -> "")
+            </Label>
+            <Glue />
+          </Row>)
+      </Show>
+      <Show when_=(downloading ())>
+        (fun () ->
+          <Progress
+            value=(match task () with
+                  | Some { stage = Downloading { fraction; _ }; _ } -> fraction
+                  | Some
+                      { stage = Waiting | Preparing | Checking | Applying; _ }
+                  | None ->
+                      0.)
+          />)
+      </Show>
+      <Show when_=(Names.mem (name ()) (R.get m.failures))>
+        (fun () ->
+          <Paragraph>
+            (Option.fold ~none:""
+               ~some:(fun failure -> failure.why)
+               (Names.find_opt (name ()) (R.get m.failures)))
+          </Paragraph>)
+      </Show>
+      (* The description beside the details, as Games' game page. *)
+      <Row>
+        <Column>
+          <Show when_=(pictured ())>
+            (fun () -> <Paragraph>(summary ())</Paragraph>)
+          </Show>
+          <Paragraph>(field (fun e -> e.package.description))</Paragraph>
+          <Label>
+            (field (fun e ->
+                 match e.package.urls with url :: _ -> url | [] -> ""))
+          </Label>
+          <Glue />
+        </Column>
+        <Details>
+          <Details.Item name="Version">(field version_text)</Details.Item>
+          <Details.Item name="Kind">
+            (field (fun e -> kind_text e.kind))
+          </Details.Item>
+          <Details.Item name="Licence">
+            (field (fun e ->
+                 match e.package.licenses with
+                 | [] -> "Not given"
+                 | licenses -> String.concat ", " licenses))
+          </Details.Item>
+          <Details.Item name="Made by">
+            (field (fun e ->
+                 match C.makers e.package with
+                 | [] -> "Not given"
+                 | makers -> String.concat ", " makers))
+          </Details.Item>
+          <Details.Item name="Repository">
+            (field (fun e ->
+                 match e.source with
+                 | Repository r -> r
+                 | Local -> "None"
+                 | Saved -> "None: a copy was kept"))
+          </Details.Item>
+        </Details>
+      </Row>
+      <Gallery title=(field title) files=(R.get pictures).screenshots />
+    </Column>
+  </Scroll>
+
+(* Where the window is: a section, what a search found, a package's
+   page, or air/OS's. Back and Forward go through them as Tracker's do through folders. *)
+type place =
+  | Section of section
+  | Results
+  | Package of string
+  | System
+  | Remix of string
+
+(* The repositories a person has had, enabled or not, as Haiku's own
+   Repositories preferences keep them, in its file: a repository disabled in
+   one is there to be enabled in the other. *)
+let known_file () =
+  Filename.concat (Haiku.Folder.find Settings) "Repositories_settings"
+
+let known_repositories () =
+  match Haiku.Message.read (known_file ()) with
+  | Error (`Storage _) -> []
+  | Ok message ->
+      let strings field =
+        List.filter_map
+          (function
+            | Haiku.Message.String s -> Some s
+            | Int32 _ | Int64 _ | Bool _ | Float _ | Rect _ | Message _ -> None)
+          (Haiku.Message.find field message)
+      in
+      List.of_seq
+        (Seq.zip
+           (List.to_seq (strings "repo_name"))
+           (List.to_seq (strings "repo_url")))
+
+let keep_known_repositories known =
+  let others =
+    match Haiku.Message.read (known_file ()) with
+    | Error (`Storage _) -> []
+    | Ok message ->
+        List.filter
+          (fun (field, _) ->
+            not (String.equal field "repo_name" || String.equal field "repo_url"))
+          message
+  in
+  let strings field pick =
+    List.map
+      (fun repository -> (field, Haiku.Message.String (pick repository)))
+      known
+  in
+  Result.map_error Haiku.error_to_string
+    (Haiku.Message.write (known_file ())
+       (others @ strings "repo_name" fst @ strings "repo_url" snd))
+
+(* A repository in Bento's terms: one of the system's, with what it
+   offers, or one it had, kept to be enabled again. *)
+let packages_text m (r : C.repository) =
+  if not r.enabled then "Disabled"
+  else
+    let offered =
+      List.find_opt
+        (fun (p : Package_kit.repository) -> String.equal p.base_url r.url)
+        (R.get m.repositories)
+    in
+    match
+      Option.fold ~none:0
+        ~some:(fun (p : Package_kit.repository) -> List.length p.packages)
+        offered
+    with
+    | 1 -> "1 package"
+    | n -> Printf.sprintf "%d packages" n
+
+(* The repositories, which few people change: each as a tile,
+   and one to add. *)
+let repositories_window m ~close =
+  let ( let* ) = Result.bind in
+  let known, set_known = R.create_signal (known_repositories ()) in
+  let listed =
+    R.create_memo (fun () ->
+        C.repositories
+          ~enabled:
+            (List.map
+               (fun (r : Package_kit.repository) -> (r.name, r.base_url))
+               (R.get m.repositories))
+          ~known:(R.get known))
+  in
+  let working () =
+    match R.get m.repository_status with Working _ -> true | Idle -> false
+  in
+  (* A URL to add: one typed, and not a repository's here. *)
+  let usable text =
+    let url = String.trim text in
+    (not (working ()))
+    && (not (String.equal url ""))
+    && not
+         (List.exists
+            (fun (r : C.repository) -> String.equal r.url url)
+            (R.get listed))
+  in
+  let said result = Result.map_error Package_kit.error_to_string result in
+  let keep repositories =
+    Result.map
+      (fun () -> R.set set_known repositories)
+      (keep_known_repositories repositories)
+  in
+  let without url =
+    List.filter (fun (_, u) -> not (String.equal u url)) (R.get known)
+  in
+  (* Let finish when the window closes: half done, a repository could be
+     in the system twice, or not at all. *)
+  let work doing f =
+    repository_work m ~doing ~on_failure:tell (fun () -> Eio.Cancel.protect f)
+  in
+  let adding, set_adding = R.create_signal "" in
+  let add () =
+    let url = String.trim (R.get adding) in
+    work "Adding the repository…" (fun () ->
+        let* (_name : string) = said (m.computer.add_repository url) in
+        Ok (R.set set_adding ""))
+  in
+  let use (r : C.repository) enabled =
+    if enabled then
+      work
+        ("Enabling " ^ r.name ^ "…")
+        (fun () ->
+          Result.map
+            (fun (_name : string) -> ())
+            (said (m.computer.add_repository r.url)))
+    else
+      work
+        ("Disabling " ^ r.name ^ "…")
+        (fun () ->
+          let* () = keep ((r.name, r.url) :: without r.url) in
+          said (m.computer.remove_repository r.name))
+  in
+  let remove (r : C.repository) =
+    let text =
+      Printf.sprintf
+        "Delete the repository %s? What was installed from it stays, but is no \
+         longer updated."
+        r.name
+    in
+    if Dialog.alert ~text ~buttons:[ ("Cancel", false); ("Delete", true) ] ()
+    then
+      work
+        ("Deleting " ^ r.name ^ "…")
+        (fun () ->
+          let* () =
+            if r.enabled then said (m.computer.remove_repository r.name)
+            else Ok ()
+          in
+          keep (without r.url))
+  in
+  let tile repository =
+    let r () = (R.get repository : C.repository) in
+    <Tile on_click=ignore>
+      <Row>
+        <Column spacing=No_spacing>
+          <Tile.Name>(r ()).name</Tile.Name>
+          <Tile.Text>(r ()).url</Tile.Text>
+          <Tile.Text>(packages_text m (r ()))</Tile.Text>
+        </Column>
+        (* Set again as each piece of work ends: one that failed leaves
+           the box as the click made it. *)
+        <Checkbox
+          enabled=(not (working ()))
+          checked=(match R.get m.repository_status with
+                  | Idle | Working _ -> (r ()).enabled)
+          on_toggle=(fun enabled -> use (r ()) enabled)>
+          "Enabled"
+        </Checkbox>
+        <Button enabled=(not (working ())) on_click=(fun () -> remove (r ()))>
+          "Delete"
+        </Button>
+      </Row>
+    </Tile>
+  in
+  <Window
+    title="Repositories"
+    size=(48., 0.)
+    resizable=false
+    shortcuts=[ (Window.Escape, close) ]
+    on_close=close>
+    <For key=(fun (r : C.repository) -> r.url) each=(R.get listed)>tile</For>
+    <Row>
+      <Text_field
+        label="New repository:"
+        text=(R.get adding)
+        enabled=(not (working ()))
+        on_change=(R.set set_adding)
+      />
+      <Button default=true enabled=(usable (R.get adding)) on_click=add>
+        "Add"
+      </Button>
+    </Row>
+    <Show when_=(working ())>
+      (fun () ->
+        <Label>
+          (match R.get m.repository_status with
+          | Idle -> ""
+          | Working text -> text)
+        </Label>)
+    </Show>
+  </Window>
+
+let same_place a b =
+  match (a, b) with
+  | Section a, Section b -> same_section a b
+  | Results, Results -> true
+  | Package a, Package b | Remix a, Remix b -> String.equal a b
+  | System, System -> true
+  | (Section _ | Results | Package _ | System | Remix _), _ -> false
+
+let make (computer : Computer.t) ~repositories ~entries () =
+  let entries, set_entries = R.create_signal entries in
+  let repositories, set_repositories = R.create_signal repositories in
+  let repository_status, set_repository_status = R.create_signal Idle in
+  let look, set_look = R.create_signal Not_yet in
+  let tasks, set_tasks = R.create_signal Names.empty in
+  let failures, set_failures = R.create_signal Names.empty in
+  let turn, set_turn = R.create_signal 0. in
+  let busy =
+    R.create_memo ~equals:Bool.equal (fun () ->
+        not (Names.is_empty (R.get tasks)))
+  in
+  let frame = Mtime.Span.(50 * ms) and frames_a_turn = 20. in
+  let rec keep_turning () =
+    computer.wait frame;
+    R.update set_turn (fun turn -> Float.rem (turn +. (1. /. frames_a_turn)) 1.);
+    keep_turning ()
+  in
+  R.create_effect (fun () -> if R.get busy then App.fork keep_turning);
+  let one_at_a_time = Eio.Mutex.create () in
+  let m =
+    {
+      computer = computer.packages;
+      entries;
+      set_entries;
+      tasks;
+      set_tasks;
+      failures;
+      set_failures;
+      repositories;
+      set_repositories;
+      repository_status;
+      set_repository_status;
+      look;
+      set_look;
+      pause = (fun () -> computer.wait Mtime.Span.(1 * s));
+      turn;
+      system =
+        System_page.make computer.system ~one_at_a_time ~wait:(fun () ->
+            computer.wait Mtime.Span.(100 * ms));
+      one_at_a_time;
+    }
+  in
+  let libraries = computer.flag "show libraries" ~default:false in
+  let place, set_place = R.create_signal (Section Discover) in
+  (* A package's page keeps the section it was opened from selected, as
+     Games' keeps a game's console. *)
+  let section, set_section = R.create_signal Discover in
+  (* On Remixes' pages the search is for what they show, and ends with them. *)
+  let remix_query, set_remix_query = R.create_signal "" in
+  let move next =
+    R.set set_remix_query "";
+    R.set set_place next;
+    match next with
+    | Section s -> R.set set_section s
+    | Remix _ -> R.set set_section Remixes
+    | Results | Package _ | System -> ()
+  in
+  let behind, set_behind = R.create_signal [] in
+  let ahead, set_ahead = R.create_signal [] in
+  let go next =
+    if not (same_place next (R.get place)) then begin
+      R.update set_behind (List.cons (R.get place));
+      R.set set_ahead [];
+      move next
+    end
+  in
+  let step ~from ~set_from ~onto =
+    match R.get from with
+    | [] -> ()
+    | next :: rest ->
+        R.set set_from rest;
+        R.update onto (List.cons (R.get place));
+        move next
+  in
+  let back () = step ~from:behind ~set_from:set_behind ~onto:set_ahead in
+  let forward () = step ~from:ahead ~set_from:set_ahead ~onto:set_behind in
+  let query, set_query = R.create_signal "" in
+  let searching () = not (String.equal (String.trim (R.get query)) "") in
+  (* Typing searches; emptying the field goes back to where it started. *)
+  let on_search text =
+    match R.get place with
+    | Section Remixes | Remix _ -> R.set set_remix_query text
+    | Results ->
+        R.set set_query text;
+        if not (searching ()) then back ()
+    | Section (Discover | Installed | Updates | Category _ | Tools)
+    | Package _ | System ->
+        R.set set_query text;
+        if searching () then go Results
+  in
+  let opened =
+    R.create_memo (fun () ->
+        match R.get place with
+        | Package name -> Some name
+        | Section _ | Results | System | Remix _ -> None)
+  in
+  let leave gone ~otherwise =
+    let gone = same_place gone in
+    let keep = List.filter (fun place -> not (gone place)) in
+    R.update set_ahead keep;
+    match keep (R.get behind) with
+    | previous :: rest ->
+        R.set set_behind rest;
+        move previous
+    | [] ->
+        R.set set_behind [];
+        move otherwise
+  in
+  (* Uninstalled, a package no repository offers has no page. *)
+  R.create_effect (fun () ->
+      match R.get opened with
+      | Some name when Option.is_none (find name (R.get m.entries)) ->
+          R.untrack (fun () ->
+              leave (Package name) ~otherwise:(Section (R.get section)))
+      | Some _ | None -> ());
+  (* Nor has a category with nothing to show a line in the sidebar. *)
+  R.create_effect (fun () ->
+      match R.get place with
+      | Section (Category _ as s) -> (
+          match
+            shown_in s ~libraries:(R.get (fst libraries)) (R.get m.entries)
+          with
+          | [] ->
+              R.untrack (fun () ->
+                  leave (Section s) ~otherwise:(Section Discover))
+          | _ :: _ -> ())
+      | Section (Discover | Installed | Updates | Remixes | Tools)
+      | Results | Package _ | System | Remix _ ->
+          ());
+  let show_package name = go (Package name) in
+  let remixes =
+    let status name =
+      match
+        ( Names.find_opt name (R.get m.tasks),
+          Names.find_opt name (R.get m.failures) )
+      with
+      | Some { change; stage }, _ -> Some (stage_text change stage)
+      | None, Some { why; _ } -> Some why
+      | None, None -> None
+    in
+    Remix_page.make computer.remixes ~query:remix_query
+      ~packages:
+        {
+          entry = (fun name -> find name (R.get m.entries));
+          entries = (fun () -> R.get m.entries);
+          title;
+          icon = icon_of m;
+          status;
+          turn = (fun () -> R.get m.turn);
+          repositories =
+            (fun () ->
+              List.map
+                (fun (r : Package_kit.repository) -> r.name)
+                (R.get m.repositories));
+          change =
+            (fun ~along ~agree change name ->
+              change_now ~along ~agree m change [ name ]);
+        }
+  in
+  let show_remix id = go (Remix id) in
+  let open_remix path =
+    Option.iter
+      (fun (r : Remix.t) -> show_remix r.id)
+      (Remix_page.add remixes path)
+  in
+  let choose_remix () =
+    List.iter open_remix (Dialog.open_files ~title:"Open a remix" ())
+  in
+  App.on_open (List.iter open_remix);
+  let opened_remix =
+    R.create_memo (fun () ->
+        match R.get place with
+        | Remix id -> Some id
+        | Section _ | Results | Package _ | System -> None)
+  in
+  (* Deleted, a remix has no page. *)
+  R.create_effect (fun () ->
+      match R.get opened_remix with
+      | Some id when Option.is_none (Remix_page.find remixes id) ->
+          R.untrack (fun () -> leave (Remix id) ~otherwise:(Section Remixes))
+      | Some _ | None -> ());
+  let lines =
+    R.create_memo (fun () -> sidebar m ~libraries:(R.get (fst libraries)))
+  in
+  let selected s =
+    match R.get place with
+    | Results -> false
+    | Section _ | Package _ | System | Remix _ -> same_section s (R.get section)
+  in
+  let has list () = match R.get list with [] -> false | _ :: _ -> true in
+  let search =
+    <Text_field
+      label="Search:"
+      width=15.
+      text=(match R.get place with
+           | Results -> R.get query
+           | Section Remixes | Remix _ -> R.get remix_query
+           | Section (Discover | Installed | Updates | Category _ | Tools)
+           | Package _ | System ->
+               "")
+      on_change=on_search
+    />
+  in
+  let toolbar =
+    <Navigator>
+      <Navigator.Back enabled=(has behind ()) on_click=back />
+      <Navigator.Forward enabled=(has ahead ()) on_click=forward />
+      <Glue />
+      <Checkbox
+        checked=(R.get (fst libraries)) on_toggle=(keep_flag (snd libraries))>
+        "All packages"
+      </Checkbox>
+      <Separator />
+      search
+    </Navigator>
+  in
+  let shortcuts =
+    [
+      (Window.Escape, back);
+      (Command Left_arrow, back);
+      (Command Right_arrow, forward);
+      (Command (Char 'f'), fun () -> View.focus search);
+    ]
+  in
+  let sections =
+    section_page m ~section ~libraries:(fst libraries) ~on_open:show_package
+      ~on_system:(fun () -> go System)
+  in
+  let results = results_page m ~query ~on_open:show_package in
+  let package = package_page m ~opened in
+  let system_page = System_page.page m.system in
+  (* The remix being made, or the one changed, by id. *)
+  let making, set_making = R.create_signal None in
+  let can_make () = Option.is_none (R.get making) in
+  let maker_shown = R.create_memo (fun () -> not (can_make ())) in
+  let make_remix editing = R.set set_making (Some editing) in
+  R.create_effect (fun () ->
+      match R.get making with
+      | Some (Some id) when Option.is_none (Remix_page.find remixes id) ->
+          R.set set_making None
+      | Some (Some _ | None) | None -> ());
+  let remix_list =
+    Remix_page.list_page remixes ~can_make ~on_open:show_remix
+      ~on_choose:choose_remix ~on_make:(fun () -> make_remix None)
+  in
+  let remix_page =
+    Remix_page.page remixes ~can_edit:can_make ~opened:opened_remix
+      ~on_edit:(fun id -> make_remix (Some id))
+  in
+  let repositories_shown, set_repositories_shown = R.create_signal false in
+  (* The Package menu acts on the package whose page is open, as its page's
+     buttons do, and updates everything that can be. *)
+  let shown =
+    R.create_memo (fun () ->
+        Option.bind (R.get opened) (fun name -> find name (R.get entries)))
+  in
+  let idle name = not (Names.mem name (R.get tasks)) in
+  let can (change : Package_kit.change) =
+    match R.get shown with
+    | None -> false
+    | Some e -> (
+        idle e.package.name
+        &&
+        match (change, e.status) with
+        | Install, Available | Update, Updatable _ -> true
+        | Uninstall, (Installed _ | Updatable _) ->
+            Decision.can_uninstall e.package.name
+        | (Install | Uninstall | Update), _ -> false)
+  in
+  let act change () =
+    Option.iter
+      (fun (e : C.entry) -> request m change [ e.package.name ])
+      (R.get shown)
+  in
+  let updates () =
+    List.map (fun (e : C.entry) -> e.package.name) (updatable (R.get entries))
+  in
+  let package_menu =
+    <Menu title="Package">
+      <Menu.Item
+        enabled=(match R.get shown with
+                | Some e -> can_open e && idle e.package.name
+                | None -> false)
+        on_click=(fun () -> Option.iter open_app (R.get shown))>
+        "Open"
+      </Menu.Item>
+      <Menu.Separator />
+      <Menu.Item enabled=(can Install) on_click=(act Install)>
+        "Install"
+      </Menu.Item>
+      <Menu.Item enabled=(can Update) on_click=(act Update)>"Update"</Menu.Item>
+      <Menu.Item enabled=(can Uninstall) on_click=(act Uninstall)>
+        "Uninstall"
+      </Menu.Item>
+      <Menu.Separator />
+      <Menu.Item
+        enabled=((not (List.is_empty (updates ())))
+                && List.for_all idle (updates ()))
+        on_click=(fun () -> request m Update (updates ()))>
+        "Update all"
+      </Menu.Item>
+    </Menu>
+  in
+  <Window
+    size=(60., 45.)
+    margin=false
+    toolbar
+    shortcuts
+    menus=[ package_menu ]
+    program_menu=[
+                   <Menu.Item
+                     on_click=(fun () -> R.set set_repositories_shown true)>
+                     "Repositories…"
+                   </Menu.Item>;
+                 ]
+    title="Bento"
+    on_close=App.quit>
+    <Row spacing=No_spacing>
+      <Sidebar lines=(R.get lines) selected on_select=(fun s -> go (Section s))
+      />
+      <Separator />
+      <Pages
+        shown=(match R.get place with
+              | Section Remixes -> 4
+              | Section (Discover | Installed | Updates | Category _ | Tools) ->
+                  0
+              | Results -> 1
+              | Package _ -> 2
+              | System -> 3
+              | Remix _ -> 5)>
+        sections results package system_page remix_list remix_page
+      </Pages>
+    </Row>
+  </Window>;
+  Window.while_ repositories_shown (fun () ->
+      repositories_window m ~close:(fun () ->
+          R.set set_repositories_shown false));
+  Window.while_ maker_shown (fun () ->
+      Remix_page.maker remixes
+        ~editing:(Option.join (R.get making))
+        ~on_cancel:(fun () -> R.set set_making None)
+        ~on_made:(fun id ->
+          R.set set_making None;
+          R.set set_remix_query "";
+          show_remix id));
+  look_for_updates m;
+  (* What is typed first is a search: the field takes the keyboard once it
+     is in the window. *)
+  View.focus search

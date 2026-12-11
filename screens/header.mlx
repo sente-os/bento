@@ -1,0 +1,20 @@
+open Guitype
+
+(* What heads a page: its icon, with its lines of text in the middle of the
+   icon's height, which they would otherwise be spread over; and what is done
+   there at the right. *)
+let make ~icon ~text ?actions () =
+  let icon = <Icon size=64. source=(icon ()) /> in
+  let text = <Column spacing=No_spacing><Glue /> text <Glue /></Column> in
+  match actions with
+  | None -> <Row>icon text</Row>
+  | Some actions -> <Row>icon text <Glue /> actions</Row>
+
+(* A section's: its name and a line on it, apart from what follows. *)
+let section ~icon ~name ~line ~actions =
+  let text =
+    <Column spacing=No_spacing>
+      <Heading>(name ())</Heading> <Label>(line ())</Label>
+    </Column>
+  in
+  <Column>(make ~icon ~text ~actions ()) <Separator /></Column>

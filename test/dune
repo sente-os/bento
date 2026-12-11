@@ -1,0 +1,50 @@
+(tests
+ (names
+  test_catalogue
+  test_system_update
+  test_decision
+  test_saved
+  test_remix
+  test_stock)
+ (modules
+  test_catalogue
+  test_system_update
+  test_decision
+  test_saved
+  test_remix
+  test_stock)
+ (deps
+  (glob_files samples/*))
+ (libraries
+  catalogue
+  package_kit
+  system_update
+  decision
+  saved
+  remix
+  stock
+  zipc
+  alcotest
+  qcheck-core
+  qcheck-alcotest))
+
+; The window, on a screen that is text.
+
+(test
+ (name test_screens)
+ (modules test_screens)
+ (libraries
+  guitype
+  catalogue
+  package_kit
+  saved
+  remix
+  remixes
+  bento_screens
+  system_update
+  alcotest
+  eio
+  eio_main
+  mtime)
+ (preprocess
+  (pps ppx_guitype)))

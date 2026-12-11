@@ -1,0 +1,136 @@
+(** What Bento offers: every package the repositories have, one entry a name,
+    each marked with what is installed of it, and found by search. *)
+
+type source =
+  | Repository of string  (** Offered by the repository of this name. *)
+  | Local  (** Installed, and offered by no repository. *)
+  | Saved  (** Uninstalled, with a copy kept to install again. *)
+
+type status =
+  | Available
+  | Installed of { version : string }
+  | Updatable of { installed : string }
+      (** Installed at [installed]; the entry's package is the newer one a
+          repository offers. *)
+
+type kind =
+  | App  (** A program with windows: it provides [app:]. *)
+  | Tool  (** A command-line tool: it provides [cmd:], and no [app:]. *)
+  | Other
+      (** What a person seldom installs alone: libraries, development files, the
+          system itself, firmware, fonts. *)
+
+val kind_of : Package_kit.package -> kind
+(** What a package is, from what it provides and its name: development, debug
+    and source packages ([_devel], [_debuginfo], [_source]) and the system's
+    ([haiku], [haiku_*], [airos_*]) are [Other] whatever they provide. *)
+
+type entry = {
+  package : Package_kit.package;
+  source : source;
+  status : status;
+  kind : kind;
+}
+
+type category =
+  | Audio
+  | Business
+  | Development
+  | Education
+  | Games
+  | Graphics
+  | Internet
+  | Productivity
+  | Science
+  | System
+  | Video
+      (** HaikuDepot's categories, which Haiku's depot server gives its
+          packages. *)
+
+val categories : category list
+(** Every category, in HaikuDepot's order. *)
+
+val category_name : category -> string
+(** What a person reads: ["Internet & network"]. *)
+
+val category_of : string -> category option
+(** The category of the package of this name, for the apps and tools our
+    repositories offer; none for the rest. A stopgap until depot data gives each
+    package its categories. *)
+
+val app_name : Package_kit.package -> string option
+(** The name of the app a package installs, as its [app:] says, with spaces for
+    its underscores: ["caesar iii"] from [app:caesar_iii]. Haiku keeps a
+    resolvable's name in lower case, whatever the package said. *)
+
+val makers : Package_kit.package -> string list
+(** Who made what a package holds: its copyrights' holders, without the years,
+    as its vendor is only whoever packaged it. ["HaikuArchives Team"] from
+    ["2014-2026 HaikuArchives Team"]. *)
+
+val title : entry -> string
+(** What Bento calls an entry: its app's name, or else its package's, with a
+    capital: ["Caesar iii"], ["Git"]. *)
+
+val make :
+  compare:(string -> string -> int) ->
+  repositories:Package_kit.repository list ->
+  installed:Package_kit.package list ->
+  saved:Package_kit.package list ->
+  entry list
+(** The entries in order of name, versions ordered by [compare]
+    ([Package_kit.compare_versions]). A package offered by several repositories
+    is the first one's. *)
+
+val own : string
+(** The name of Bento's own package. *)
+
+val to_save :
+  is_local:(string -> bool) -> entry list -> string list -> string list
+(** [to_save ~is_local entries names] are those of [names], about to be
+    uninstalled, that a copy is kept of: all but what a repository on this
+    computer, as [is_local] says of its name, offers as new as it is. *)
+
+val is_installed : entry -> bool
+(** [Installed] or [Updatable]. *)
+
+val matches : string -> string -> bool
+(** Whether a text has each word of a query. *)
+
+val search : string -> entry list -> entry list
+(** [search query entries] are the entries every word of [query] is found in, by
+    name or summary, whatever the case: those whose name starts with the query
+    first, then those whose name holds it, then the rest, each in the order
+    given. A query of no words finds every entry. *)
+
+val missing : string -> string option
+(** [missing message] is what a package needs and no repository offers, if
+    [message] is the solver's report of that: ["libffi"] from
+    ["nothing provides lib:libffi>=3 needed by python3.10-3.10.19-1"]. *)
+
+type pictures = {
+  icon : string option;  (** Its app's, as Haiku draws icons. *)
+  background : string option;  (** What heads its page. *)
+  logo : string option;  (** Over the background, in place of its name. *)
+  screenshots : string list;  (** In order. *)
+}
+(** A package's pictures, each a file. *)
+
+val no_pictures : pictures
+
+val pictures : folder:string -> string -> pictures
+(** [pictures ~folder name] is the pictures of the package [name] that the
+    repository in [folder] carries, beside its packages: [pictures/<name>/], or
+    [games/<name>/] for a native game, each with what it has of [icon.hvif],
+    [background.jpg], [logo.png], and screenshots from [screenshot-1] on, [.png]
+    or [.jpg]. *)
+
+type repository = { name : string; url : string; enabled : bool }
+
+val repositories :
+  enabled:(string * string) list ->
+  known:(string * string) list ->
+  repository list
+(** The repositories, in order of name, from names and URLs: those the system
+    has, [enabled], and those [known] from before that it has not, each URL
+    once. *)

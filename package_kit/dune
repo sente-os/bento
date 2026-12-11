@@ -1,0 +1,46 @@
+(library
+ (name package_kit)
+ (private_modules raw)
+ (libraries eio eio.unix unix)
+ (foreign_archives package_kit_toolkit)
+ (c_library_flags
+  (:include link_flags.sexp)))
+
+; Package Kit is Haiku's. Elsewhere it is stubs that refuse a call, so the Mac
+; builds and lints all of it, and runs the tests that need no Haiku.
+
+(foreign_library
+ (archive_name package_kit_toolkit)
+ (enabled_if
+  (= %{system} beos))
+ (language cxx)
+ (names package_kit_stubs package_manager_stubs repository_stubs)
+ (flags
+  (:standard
+   -std=c++17
+   -Wall
+   -I/boot/system/develop/headers/private
+   -I/boot/system/develop/headers/private/shared)))
+
+(foreign_library
+ (archive_name package_kit_toolkit)
+ (enabled_if
+  (<> %{system} beos))
+ (language c)
+ (names elsewhere_stubs))
+
+(rule
+ (enabled_if
+  (= %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "(-lpackage -lbe -lstdc++)"))))
+
+(rule
+ (enabled_if
+  (<> %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "()"))))

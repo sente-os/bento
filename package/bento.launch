@@ -1,0 +1,17 @@
+# air/OS's own updates, where System Updater is not:
+# as its jobs, a start confirms an update that reached the desktop, or the
+# next start returns to the version before it, and a network coming up looks
+# for a new release once a day. Where System Updater is, its jobs do.
+target desktop {
+	job bento-boot-check {
+		if not file_exists /boot/system/apps/SystemUpdater
+		launch /boot/system/data/Bento/system_check --boot
+		no_safemode
+	}
+	job bento-daily-check {
+		if not file_exists /boot/system/apps/SystemUpdater
+		launch /boot/system/data/Bento/system_check --daily
+		no_safemode
+		on network_available
+	}
+}

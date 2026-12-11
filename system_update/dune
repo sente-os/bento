@@ -1,0 +1,67 @@
+(library
+ (name system_update)
+ (private_modules raw)
+ (libraries eio eio.unix)
+ (foreign_archives system_update_engine)
+ (c_library_flags
+  (:include link_flags.sexp)))
+
+; air/OS's own engine for installing its releases (engine/README.md).
+; Elsewhere it is stubs that refuse a call, as Package Kit's are.
+
+(copy_files# engine/*.{cpp,h})
+
+(foreign_library
+ (archive_name system_update_engine)
+ (enabled_if
+  (= %{system} beos))
+ (language cxx)
+ (names
+  system_update_stubs
+  Feed
+  PiBoot
+  Release
+  SHA256
+  Settings
+  ShaCache
+  SystemState
+  Updater)
+ (extra_deps
+  (glob_files *.h))
+ (flags
+  (:standard
+   -std=c++17
+   -Wall
+   -I/boot/system/develop/headers/private
+   -I/boot/system/develop/headers/private/app
+   -I/boot/system/develop/headers/private/kernel
+   -I/boot/system/develop/headers/private/libroot
+   -I/boot/system/develop/headers/private/netservices
+   -I/boot/system/develop/headers/private/package
+   -I/boot/system/develop/headers/private/shared
+   -I/boot/system/develop/headers/private/storage
+   -I/boot/system/develop/headers/private/system)))
+
+(foreign_library
+ (archive_name system_update_engine)
+ (enabled_if
+  (<> %{system} beos))
+ (language c)
+ (names elsewhere_stubs))
+
+(rule
+ (enabled_if
+  (= %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo
+    "(-lbnetapi -lnetservices -lpackage -lshared -lnetwork -lbe -lstdc++)"))))
+
+(rule
+ (enabled_if
+  (<> %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "()"))))
