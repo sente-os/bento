@@ -333,6 +333,12 @@ let pictures ~folder name =
         screenshots = screenshots 1;
       }
 
+let banner pictures =
+  match (pictures.background, pictures.screenshots) with
+  | (Some _ as background), _ -> background
+  | None, screenshot :: _ -> Some screenshot
+  | None, [] -> None
+
 type repository = { name : string; url : string; enabled : bool }
 
 let repositories ~enabled ~known =

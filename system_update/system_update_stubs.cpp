@@ -1,6 +1,11 @@
 // The engine (engine/README.md) for OCaml. Its work is long, so each call
 // runs on a system thread with the runtime let go: what it needs is copied
 // in first, and what it found is made into OCaml values at the end.
+//
+// air/OS alone has airos_boot_control.h, and no macro tells it from Haiku.
+// Where it is not, this is the stubs any other system has.
+
+#if __has_include(<airos_boot_control.h>)
 
 #include <Application.h>
 #include <Notification.h>
@@ -198,6 +203,9 @@ void notify(const char* title, const char* text) {
 }  // namespace
 
 extern "C" {
+
+value system_update_on_airos(value unit) { return Val_true; }
+
 
 value system_update_cancel(value unit) {
   std::lock_guard<std::mutex> stop(working_lock);
@@ -564,3 +572,13 @@ value system_update_daily_check(value unit) {
 }
 
 }  // extern "C"
+
+#else
+
+#pragma message("Bento: built for Haiku, without air/OS's own updates")
+
+extern "C" {
+#include "elsewhere_stubs.c"
+}
+
+#endif

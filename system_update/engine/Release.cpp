@@ -1,3 +1,4 @@
+#if __has_include(<airos_boot_control.h>)  // Sente: air/OS alone has it
 /*
  * Copyright 2026, air/OS contributors.
  * Distributed under the terms of the MIT License.
@@ -349,3 +350,4 @@ Release::CompareIds(const char* a, const char* b)
 	// ids start with the build time, which sorts as text
 	return strncmp(a, b, 13) != 0 ? strncmp(a, b, 13) : strcmp(a, b);
 }
+#endif

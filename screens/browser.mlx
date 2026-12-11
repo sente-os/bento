@@ -11,6 +11,9 @@
 
 open Guitype
 module R = Reactive
+module Banner = Views.Banner
+module Gallery = Views.Gallery
+module Icon_button = Views.Icon_button
 module C = Catalogue
 module Names = Map.Make (String)
 
@@ -157,7 +160,8 @@ let confirm m ~ask ~along ~agree change names (plan : Package_kit.plan) =
         List.filter (fun name -> not (List.mem name others)) plan.uninstall;
     }
   in
-  match Decision.make ~ask change names asked_about with
+  let on_airos = m.system.computer.on_airos in
+  match Decision.make ~on_airos ~ask change names asked_about with
   | Go -> go_on ()
   | Refuse why -> refuse why
   | Ask { text; keep; go; grave } ->
@@ -727,7 +731,7 @@ let version_text (e : C.entry) =
   | Available -> e.package.version
 
 (* The page of the package named by [opened], as Games sets out a game's:
-   its picture with its icon and name over it, or those alone; what can be
+   its icon and name over its picture, or the wallpaper; what can be
    done with it; what it says of itself beside what it is in facts; then
    its screenshots. Built once, its controls follow whichever package that
    is. *)
@@ -757,7 +761,6 @@ let package_page m ~opened =
     R.create_memo (fun () ->
         Option.fold ~none:C.no_pictures ~some:(pictures m) (R.get entry))
   in
-  let pictured () = Option.is_some (R.get pictures).background in
   let icon () : Icon.source =
     Option.fold ~none:(Icon.Type "application/x-vnd.haiku-package")
       ~some:(icon_of m) (R.get entry)
@@ -772,26 +775,16 @@ let package_page m ~opened =
     || Option.is_some (task ())
   in
   <Scroll border=false>
-    <Show when_=(pictured ())>
-      (fun () ->
-        <Banner
-          background=(R.get pictures).background
-          logo=(R.get pictures).logo
-          icon=(Some (icon ()))>
-          (field title)
-        </Banner>)
-    </Show>
-    <Column margin=true>
-      <Show when_=(not (pictured ()))>
-        (fun () ->
-          Header.make ~icon
-            ~text:
-              <Column spacing=No_spacing>
-                <Title>(field title)</Title>
-                <Label truncate=true>(summary ())</Label>
-              </Column>
-            ())
-      </Show>
+    <Banner
+      background=(Some
+                    (Option.value
+                       (C.banner (R.get pictures))
+                       ~default:Header.background))
+      logo=(R.get pictures).logo
+      icon=(Some (icon ()))>
+      (field title)
+    </Banner>
+    <Column margin=Window_spacing>
       (* As Games' Play: what can be done first, then how it is going. *)
       <Show when_=(doable ())>
         (fun () ->
@@ -858,9 +851,7 @@ let package_page m ~opened =
       (* The description beside the details, as Games' game page. *)
       <Row>
         <Column>
-          <Show when_=(pictured ())>
-            (fun () -> <Paragraph>(summary ())</Paragraph>)
-          </Show>
+          <Paragraph>(summary ())</Paragraph>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
           <Label>
             (field (fun e ->
@@ -1299,17 +1290,18 @@ let make (computer : Computer.t) ~repositories ~entries () =
   in
   let has list () = match R.get list with [] -> false | _ :: _ -> true in
   let search =
-    <Text_field
-      label="Search:"
-      width=15.
-      text=(match R.get place with
-           | Results -> R.get query
-           | Section Remixes | Remix _ -> R.get remix_query
-           | Section (Discover | Installed | Updates | Category _ | Tools)
-           | Package _ | System ->
-               "")
-      on_change=on_search
-    />
+    <Frame width=(Exactly 19.)>
+      <Text_field
+        label="Search:"
+        text=(match R.get place with
+             | Results -> R.get query
+             | Section Remixes | Remix _ -> R.get remix_query
+             | Section (Discover | Installed | Updates | Category _ | Tools)
+             | Package _ | System ->
+                 "")
+        on_change=on_search
+      />
+    </Frame>
   in
   let toolbar =
     <Navigator>
@@ -1413,7 +1405,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
   in
   <Window
     size=(60., 45.)
-    margin=false
+    margin=No_spacing
     toolbar
     shortcuts
     menus=[ package_menu ]

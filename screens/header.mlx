@@ -1,5 +1,8 @@
 open Guitype
 
+(* The wallpaper, behind the name of what has no picture of its own. *)
+let background = "/boot/system/data/Bento/background.jpg"
+
 (* What heads a page: its icon, with its lines of text in the middle of the
    icon's height, which they would otherwise be spread over; and what is done
    there at the right. *)

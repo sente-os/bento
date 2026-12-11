@@ -7,7 +7,8 @@
   (:include link_flags.sexp)))
 
 ; air/OS's own engine for installing its releases (engine/README.md).
-; Elsewhere it is stubs that refuse a call, as Package Kit's are.
+; Elsewhere it is stubs that refuse a call, as Package Kit's are: on Haiku,
+; whose OCaml calls itself beos too, system_update_stubs.cpp takes them.
 
 (copy_files# engine/*.{cpp,h})
 
@@ -27,7 +28,8 @@
   SystemState
   Updater)
  (extra_deps
-  (glob_files *.h))
+  (glob_files *.h)
+  elsewhere_stubs.c)
  (flags
   (:standard
    -std=c++17

@@ -31,6 +31,7 @@ type release = {
 type found = Newest of { notes : string } | Newer of release
 type progress = { doing : string; fraction : float option; stoppable : bool }
 
+external on_airos_raw : unit -> bool = "system_update_on_airos"
 external cancel : unit -> unit = "system_update_cancel"
 external progress_raw : unit -> string * float * bool = "system_update_progress"
 external read_raw : unit -> Raw.system option = "system_update_read"
@@ -48,6 +49,7 @@ external set_settings_raw : bool -> int -> Raw.outcome
 external boot_check_raw : unit -> Raw.outcome = "system_update_boot_check"
 external daily_check_raw : unit -> Raw.outcome = "system_update_daily_check"
 
+let on_airos = on_airos_raw ()
 let some text = if String.equal text "" then None else Some text
 
 let progress () =
@@ -59,19 +61,21 @@ let progress () =
   }
 
 let read () =
-  Option.map
-    (fun (s : Raw.system) ->
-      {
-        title = s.title;
-        revision = s.revision;
-        versions = Version.one_a_release s.versions;
-        condition =
-          Version.condition ~running_current:s.running_current
-            ~restart_pending:s.restart_pending ~trial:s.trial
-            ~last_boot:s.last_boot s.versions;
-        paused = s.paused;
-      })
-    (Eio_unix.run_in_systhread read_raw)
+  if not on_airos then None
+  else
+    Option.map
+      (fun (s : Raw.system) ->
+        {
+          title = s.title;
+          revision = s.revision;
+          versions = Version.one_a_release s.versions;
+          condition =
+            Version.condition ~running_current:s.running_current
+              ~restart_pending:s.restart_pending ~trial:s.trial
+              ~last_boot:s.last_boot s.versions;
+          paused = s.paused;
+        })
+      (Eio_unix.run_in_systhread read_raw)
 
 (* A system thread runs to its end whatever becomes of its fiber, so it is
    told to end. *)

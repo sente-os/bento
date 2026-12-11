@@ -16,6 +16,7 @@ type packages = {
 }
 
 type system = {
+  on_airos : bool;
   read : unit -> S.system option;
   check : unit -> (S.found, S.error) result;
   install : string -> (unit, [ S.error | `Cancelled ]) result;
@@ -134,6 +135,7 @@ let this ~mono_clock =
       };
     system =
       {
+        on_airos = S.on_airos;
         read = S.read;
         check = S.check;
         install = S.install;

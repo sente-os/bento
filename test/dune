@@ -48,3 +48,10 @@
   mtime)
  (preprocess
   (pps ppx_guitype)))
+
+(test
+ (name test_views)
+ (modules test_views)
+ (libraries views guitype eio eio_main alcotest)
+ (preprocess
+  (pps ppx_guitype)))
