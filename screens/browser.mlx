@@ -1308,8 +1308,15 @@ let make (computer : Computer.t) ~repositories ~entries () =
       <Navigator.Back enabled=(has behind ()) on_click=back />
       <Navigator.Forward enabled=(has ahead ()) on_click=forward />
       <Glue />
+      (* Remixes list no packages of their own. *)
       <Checkbox
-        checked=(R.get (fst libraries)) on_toggle=(keep_flag (snd libraries))>
+        enabled=(match R.get place with
+                | Section Remixes | Remix _ -> false
+                | Section (Discover | Installed | Updates | Category _ | Tools)
+                | Results | Package _ | System ->
+                    true)
+        checked=(R.get (fst libraries))
+        on_toggle=(keep_flag (snd libraries))>
         "All packages"
       </Checkbox>
       <Separator />

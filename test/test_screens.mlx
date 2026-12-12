@@ -661,6 +661,14 @@ let making t =
   Headless.press t "Make a remix…";
   Headless.settle t
 
+(* The remix's page names what it holds, as the window it is edited in does:
+   the main window shows another page, so that a press finds the window's. *)
+let edit t =
+  Headless.press t "Edit";
+  Headless.settle t;
+  Headless.select t "Updates";
+  Headless.settle t
+
 let next t =
   Headless.press t "Next";
   Headless.settle t
@@ -767,8 +775,7 @@ let remix_edited =
     (fun t c ->
       making t;
       let first = saved t c in
-      Headless.press t "Edit";
-      Headless.settle t;
+      edit t;
       List.iter (shows t) [ "Edit remix"; "wifi" ];
       next t;
       Headless.press t "Paint";
@@ -782,26 +789,34 @@ let remix_edited =
       Alcotest.(check (list string))
         "the other" [ "zip" ]
         (List.map (fun (i : Remix.install) -> i.package) second.install);
-      Headless.press t "Edit";
-      Headless.settle t;
+      edit t;
       Alcotest.(check int) "again" 3 (saved t c).revision)
+
+let remix_named_apart =
+  test "a second one made is named apart from the first" ~with_:with_changes
+    (fun t c ->
+      making t;
+      ignore (saved t c : Remix.t);
+      making t;
+      finish t;
+      shows t {|field "My remix 2"|})
 
 let remix_edit_left =
   test "an edit cancelled changes nothing" ~with_:with_changes (fun t c ->
       making t;
       ignore (saved t c : Remix.t);
-      Headless.press t "Edit";
-      Headless.settle t;
+      edit t;
       next t;
       Headless.press t "Paint";
       finish t;
       hides t "Uninstalls 1, installs";
       Headless.press t "Cancel";
       hides t "Edit remix";
+      Headless.press t "Back";
+      Headless.settle t;
       shows t "Delete";
       shows t {|heading "My remix"|};
-      Headless.press t "Edit";
-      Headless.settle t;
+      edit t;
       finish t;
       shows t "Uninstalls 1, installs 1")
 
@@ -822,8 +837,7 @@ let remix_shared =
 let remix_edited_others =
   test "another's, edited, is a new one" ~with_:ignore (fun t c ->
       opens t { remix with install = []; description = "Theirs.\nAll of it." };
-      Headless.press t "Edit";
-      Headless.settle t;
+      edit t;
       let r = saved t c in
       Alcotest.(check string) "its own" "made" r.id;
       Alcotest.(check string) "about" "Theirs.\nAll of it." r.description;
@@ -889,6 +903,7 @@ let () =
           remix_card;
           remix_edited;
           remix_edited_others;
+          remix_named_apart;
           remix_edit_left;
           remix_shared;
           remix_deleted;

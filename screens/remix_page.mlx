@@ -401,6 +401,7 @@ type choice = {
   package : string;
   note : string;
   why : string;  (** Why it is not to be chosen, in place of what it is. *)
+  ticks : bool;  (** Whether it is chosen at all, rather than already so. *)
   enabled : bool;
   chosen : bool;
 }
@@ -410,7 +411,8 @@ let named t package =
   | Some e -> t.packages.title e
   | None -> package
 
-(* A change as a package's card, with a tick where its button is elsewhere. *)
+(* A change as a package's card, with a tick where its button is elsewhere;
+   one already made has none. *)
 let card t ~on_choose choice =
   let c () = R.get choice in
   let entry () = t.packages.entry (c ()).package in
@@ -433,11 +435,14 @@ let card t ~on_choose choice =
     </Tile.Text>
     <Row>
       <Tile.Text>(c ()).note</Tile.Text>
-      <Checkbox
-        enabled=(c ()).enabled
-        checked=(c ()).chosen
-        on_toggle=(fun chosen -> on_choose (c ()).key chosen)
-      />
+      <Show when_=(c ()).ticks>
+        (fun () ->
+          <Checkbox
+            enabled=(c ()).enabled
+            checked=(c ()).chosen
+            on_toggle=(fun chosen -> on_choose (c ()).key chosen)
+          />)
+      </Show>
     </Row>
   </Tile>
 
@@ -508,6 +513,7 @@ let page t ~can_edit ~opened ~on_edit =
               package = item.package;
               note = Option.value (t.packages.status item.package) ~default:"";
               why = "";
+              ticks = true;
               enabled = idle ();
               chosen = not (Names.mem (key r item) (R.get t.left_out));
             }))
@@ -526,6 +532,7 @@ let page t ~can_edit ~opened ~on_edit =
                   package = item.package;
                   note = "";
                   why;
+                  ticks = false;
                   enabled = false;
                   chosen;
                 })
@@ -551,12 +558,6 @@ let page t ~can_edit ~opened ~on_edit =
         | author -> Printf.sprintf "Says it is by %s" author);
       ]
   in
-  let already_line () =
-    let name c = named t c.package in
-    let done_ = already () in
-    Printf.sprintf "Already done (%d): %s" (List.length done_)
-      (String.concat ", " (List.map name done_))
-  in
   let any items = not (List.is_empty (found t (items ()))) in
   (* Only the parts there are, as one with nothing in it still takes room. *)
   let parts () =
@@ -566,8 +567,8 @@ let page t ~can_edit ~opened ~on_edit =
         ("about", not (List.is_empty (about ())));
         ("install", any (to_do installs));
         ("uninstall", any (to_do uninstalls));
-        ("already", any already);
         ("impossible", any impossible);
+        ("already", any already);
         ( "nothing",
           searching t
           && not
@@ -663,7 +664,7 @@ let page t ~can_edit ~opened ~on_edit =
             shelf t ~title:"Install" ~items:(to_do installs) ~on_choose
         | "uninstall" ->
             shelf t ~title:"Uninstall" ~items:(to_do uninstalls) ~on_choose
-        | "already" -> <Label truncate=true>(already_line ())</Label>
+        | "already" -> shelf t ~title:"Already done" ~items:already ~on_choose
         | "nothing" -> <Label>"Nothing found"</Label>
         | "impossible" ->
             shelf t ~title:"Not possible" ~items:impossible ~on_choose
@@ -698,7 +699,17 @@ let repository (e : C.entry) =
 let is_app (e : C.entry) =
   match e.kind with App -> true | Tool | Other -> false
 
-let first_name = "My remix"
+(* One that no remix here has, so that two made here are told apart. *)
+let first_name (all : Remix.t list) =
+  let taken name =
+    List.exists (fun (r : Remix.t) -> String.equal r.name name) all
+  in
+  let rec from n =
+    let name = Printf.sprintf "My remix %d" n in
+    if taken name then from (n + 1) else name
+  in
+  if taken "My remix" then from 2 else "My remix"
+
 let largest_icon = 256 * 1024
 
 let read path =
@@ -731,7 +742,8 @@ let maker t ~editing ~on_made ~on_cancel =
     Option.fold ~none:default ~some:f (Option.bind editing (find t))
   in
   let name, set_name =
-    R.create_signal (at_first (fun r -> r.name) ~default:first_name)
+    R.create_signal
+      (at_first (fun r -> r.name) ~default:(first_name (R.get t.all)))
   in
   let about, set_about =
     R.create_signal (at_first (fun r -> one_line r.description) ~default:"")
@@ -768,6 +780,7 @@ let maker t ~editing ~on_made ~on_cancel =
       package;
       note;
       why = "";
+      ticks = true;
       enabled = true;
       chosen = is_chosen key ~offered;
     }
