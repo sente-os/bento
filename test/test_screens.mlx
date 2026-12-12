@@ -30,7 +30,6 @@ type computer = {
   mutable on_airos : bool;
   mutable found : (S.found, S.error) result;
   mutable install : unit -> (unit, [ S.error | `Cancelled ]) result;
-  mutable stock : string list option;
   remixes : string;  (** The folder they are kept in. *)
   mutable done_ : string list;  (** What was done, newest first. *)
 }
@@ -59,7 +58,6 @@ let computer () =
     system = None;
     found = Ok (Newest { notes = "" });
     install = (fun () -> Ok ());
-    stock = Some [ "haiku"; "nano"; "wifi" ];
     remixes = Filename.temp_dir "remixes" "";
     done_ = [];
   }
@@ -153,7 +151,6 @@ let screens c ~wait : Bento_screens.Computer.t =
          add = Remixes.add ~folder;
          save = Remixes.save;
          new_id = (fun () -> "made");
-         stock = (fun () -> c.stock);
          all = (fun () -> Remixes.all ~folder);
          delete = Remixes.delete ~folder;
          icon = Remixes.icon ~folder;
@@ -648,8 +645,7 @@ let remix_never_the_core =
 
 let app name = { (package name) with provides = [ "app:" ^ name ] }
 
-(* Wifi uninstalled; an app and a tool installed from a repository, and
-   another from a file. *)
+(* A repository offers an app and a tool; another app came from a file. *)
 let with_changes c =
   c.offered <- [ app "paint"; package "zip" ];
   c.installed <-
@@ -669,12 +665,12 @@ let edit t =
   Headless.select t "Updates";
   Headless.settle t
 
-let next t =
-  Headless.press t "Next";
+let find t text =
+  Headless.edit t ~label:"Find:" text;
   Headless.settle t
 
-let previous t =
-  Headless.press t "Previous";
+let next t =
+  Headless.press t "Next";
   Headless.settle t
 
 (* Past the steps that choose, however many there are. *)
@@ -689,26 +685,38 @@ let made c =
     (fun (r : Remix.t) -> String.equal r.id "made")
     (Remixes.all ~folder:c.remixes)
 
+let saved t c =
+  finish t;
+  Headless.press t "Save";
+  shows t "Delete";
+  match made c with Some r -> r | None -> Alcotest.fail "not kept"
+
+let installs (r : Remix.t) =
+  List.map (fun (i : Remix.install) -> i.package) r.install
+
 let remix_made =
-  test "one is made of what differs" ~with_:with_changes (fun t c ->
+  test "one is made of what is found and ticked" ~with_:with_changes (fun t c ->
       making t;
       List.iter (shows t)
         [
-          "> Apps to remove (1)";
-          "- Apps to add (1)";
-          "- Command-line tools";
+          "> Install";
+          "- Uninstall";
           "- Save";
-          "wifi";
+          "Search for the apps and command-line tools it installs";
         ];
-      List.iter (hides t) [ "Nano"; "Zip" ];
-      next t;
-      List.iter (shows t) [ "Paint"; "1 more came from no repository" ];
-      List.iter (hides t) [ "wifi"; "Zip" ];
-      next t;
+      List.iter (hides t) [ "Paint"; "Zip"; "wifi" ];
+      find t "zip";
+      shows t "Zip";
       Headless.press t "Zip";
-      shows t "Command-line tools (1)";
+      find t "";
+      List.iter (shows t) [ "Install (1)"; "Zip" ];
       next t;
-      shows t "Uninstalls 1, installs 2";
+      shows t "it uninstalls";
+      find t "mine";
+      Headless.press t "Mine";
+      find t "";
+      next t;
+      shows t "Installs 1, uninstalls 1";
       hides t {|button "Next"|};
       Headless.edit t ~label:"" "My air/OS";
       Headless.settle t;
@@ -717,29 +725,57 @@ let remix_made =
       match made c with
       | None -> Alcotest.fail "not kept"
       | Some r ->
-          Alcotest.(check (list string)) "uninstalls" [ "wifi" ] r.uninstall;
-          Alcotest.(check (list string))
-            "installs" [ "paint"; "zip" ]
-            (List.map (fun (i : Remix.install) -> i.package) r.install))
+          Alcotest.(check (list string)) "uninstalls" [ "mine" ] r.uninstall;
+          Alcotest.(check (list string)) "installs" [ "zip" ] (installs r))
 
-let remix_sections =
-  test "a section gone back to is as it was left" ~with_:with_changes
+let remix_found =
+  test "a search finds apps and tools, never libraries nor the system's"
+    ~with_:(fun c ->
+      with_changes c;
+      c.offered <- package "paint_devel" :: c.offered)
     (fun t _c ->
       making t;
-      Headless.press t "wifi";
-      Headless.settle t;
-      Headless.select t "Save";
-      shows t "Installs 1";
-      hides t "Uninstalls";
-      previous t;
-      shows t "Zip";
-      Headless.select t "Apps to add (1)";
+      find t "paint";
+      List.iter (shows t) [ "Paint" ];
+      hides t "Paint_devel";
+      find t "haiku";
+      shows t "Nothing found";
+      find t "mine";
+      shows t "Nothing found";
+      next t;
+      find t "mine";
+      shows t {|heading "Uninstall (0 of 1)"|})
+
+let remix_one_way =
+  test "ticked in one list, it is unticked in the other" ~with_:with_changes
+    (fun t c ->
+      making t;
+      find t "paint";
+      Headless.press t "Paint";
+      shows t {|heading "Install (1 of 1)"|};
+      next t;
+      find t "paint";
+      Headless.press t "Paint";
+      find t "";
+      shows t "Uninstall (1)";
+      hides t "Install (1)";
+      let r = saved t c in
+      Alcotest.(check (list string)) "installs" [] (installs r);
+      Alcotest.(check (list string)) "uninstalls" [ "paint" ] r.uninstall)
+
+let remix_unticked =
+  test "unticked, it stays listed, and is left out" ~with_:with_changes
+    (fun t c ->
+      making t;
+      find t "paint";
+      Headless.press t "Paint";
+      find t "zip";
+      Headless.press t "Zip";
+      find t "";
       Headless.press t "Paint";
       Headless.settle t;
-      finish t;
-      shows t "Nothing is chosen yet";
-      Headless.press t "Cancel";
-      hides t "Apps to remove")
+      List.iter (shows t) [ "Paint"; "Zip"; "Install (1)" ];
+      Alcotest.(check (list string)) "installs" [ "zip" ] (installs (saved t c)))
 
 let remix_card =
   test "applied and undone from its card" ~with_:with_offer (fun t c ->
@@ -764,71 +800,52 @@ let remix_card =
           "uninstall zip";
         ])
 
-let saved t c =
-  finish t;
-  Headless.press t "Save";
-  shows t "Delete";
-  match made c with Some r -> r | None -> Alcotest.fail "not kept"
+(* Zip installed, Mine uninstalled. *)
+let first_made t c =
+  making t;
+  find t "zip";
+  Headless.press t "Zip";
+  find t "";
+  next t;
+  find t "mine";
+  Headless.press t "Mine";
+  find t "";
+  saved t c
 
 let remix_edited =
   test "one's own, edited, is a new revision of it" ~with_:with_changes
     (fun t c ->
-      making t;
-      let first = saved t c in
+      let first = first_made t c in
       edit t;
-      List.iter (shows t) [ "Edit remix"; "wifi" ];
-      next t;
-      Headless.press t "Paint";
-      next t;
+      List.iter (shows t) [ "Edit remix"; "Install (1)"; "Zip" ];
       Headless.press t "Zip";
+      find t "paint";
+      Headless.press t "Paint";
       Headless.settle t;
       let second = saved t c in
       Alcotest.(check string) "the same" first.id second.id;
       Alcotest.(check int) "later" 2 second.revision;
-      Alcotest.(check (list string)) "still" [ "wifi" ] second.uninstall;
-      Alcotest.(check (list string))
-        "the other" [ "zip" ]
-        (List.map (fun (i : Remix.install) -> i.package) second.install);
+      Alcotest.(check (list string)) "still" [ "mine" ] second.uninstall;
+      Alcotest.(check (list string)) "the other" [ "paint" ] (installs second);
       edit t;
       Alcotest.(check int) "again" 3 (saved t c).revision)
-
-let remix_kept_app =
-  test "an app air/OS came with, still here, may be taken away"
-    ~with_:(fun c ->
-      with_changes c;
-      c.stock <- Some [ "haiku"; "nano"; "wifi"; "clock" ];
-      c.installed <- app "clock" :: c.installed)
-    (fun t c ->
-      making t;
-      List.iter (shows t) [ "Apps to remove (1)"; "Clock" ];
-      Headless.press t "Clock";
-      Headless.settle t;
-      shows t "Apps to remove (2)";
-      ignore (saved t c : Remix.t);
-      match made c with
-      | None -> Alcotest.fail "not kept"
-      | Some r ->
-          Alcotest.(check (list string))
-            "uninstalls" [ "wifi"; "clock" ] r.uninstall)
 
 let remix_named_apart =
   test "a second one made is named apart from the first" ~with_:with_changes
     (fun t c ->
-      making t;
-      ignore (saved t c : Remix.t);
+      ignore (first_made t c : Remix.t);
       making t;
       finish t;
       shows t {|field "My remix 2"|})
 
 let remix_edit_left =
   test "an edit cancelled changes nothing" ~with_:with_changes (fun t c ->
-      making t;
-      ignore (saved t c : Remix.t);
+      ignore (first_made t c : Remix.t);
       edit t;
-      next t;
-      Headless.press t "Paint";
+      Headless.press t "Zip";
       finish t;
-      hides t "Uninstalls 1, installs";
+      shows t "Uninstalls 1";
+      hides t "Installs";
       Headless.press t "Cancel";
       hides t "Edit remix";
       Headless.press t "Back";
@@ -837,7 +854,7 @@ let remix_edit_left =
       shows t {|heading "My remix"|};
       edit t;
       finish t;
-      shows t "Uninstalls 1, installs 1")
+      shows t "Installs 1, uninstalls 1")
 
 let remix_shared =
   test "one is shared as a file" ~with_:with_offer (fun t c ->
@@ -862,16 +879,6 @@ let remix_edited_others =
       Alcotest.(check string) "about" "Theirs.\nAll of it." r.description;
       Alcotest.(check int) "from the first" 1 r.revision;
       Alcotest.(check (list string)) "kept" remix.uninstall r.uninstall)
-
-let remix_unknown =
-  test "nor is any where air/OS does not say what it came with"
-    ~with_:(fun c ->
-      with_changes c;
-      c.stock <- None)
-    (fun t _c ->
-      making t;
-      shows t "cannot tell what you changed";
-      hides t "Paint")
 
 let remix_deleted =
   test "deleted, it has no page" (fun t _c ->
@@ -917,12 +924,12 @@ let () =
           remix_goes_on;
           remix_never_the_core;
           remix_made;
-          remix_unknown;
-          remix_sections;
+          remix_found;
+          remix_one_way;
+          remix_unticked;
           remix_card;
           remix_edited;
           remix_edited_others;
-          remix_kept_app;
           remix_named_apart;
           remix_edit_left;
           remix_shared;

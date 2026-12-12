@@ -4,15 +4,13 @@
   test_system_update
   test_decision
   test_saved
-  test_remix
-  test_stock)
+  test_remix)
  (modules
   test_catalogue
   test_system_update
   test_decision
   test_saved
-  test_remix
-  test_stock)
+  test_remix)
  (deps
   (glob_files samples/*))
  (libraries
@@ -22,7 +20,6 @@
   decision
   saved
   remix
-  stock
   zipc
   alcotest
   qcheck-core

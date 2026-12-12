@@ -23,8 +23,7 @@ package_kit/    Package Kit for OCaml: repositories, installed packages,
 catalogue/      what the repositories offer: merged, searched, categories
 decision/       whether a change goes on
 saved/          copies of what is uninstalled
-remix/          the .remix file; remixes/ those opened; stock/ what a release
-                of air/OS brought
+remix/          the .remix file; remixes/ those opened
 system_update/  air/OS's releases; engine/ is System Updater's, in C++
 views/          pictures, buttons and galleries its pages are made of
 screens/        the window, on any Computer

@@ -34,7 +34,6 @@ type remixes = {
   add : string -> (Remix.t, Remixes.error) result;
   save : string -> Remix.t -> (unit, Remixes.error) result;
   new_id : unit -> string;
-  stock : unit -> string list option;
   all : unit -> Remix.t list;
   delete : Remix.t -> (unit, Remixes.error) result;
   icon : Remix.t -> string option;
@@ -111,10 +110,6 @@ let this ~mono_clock =
                 | Ok () | Error _ -> ())
               (Remixes.save path remix));
         new_id;
-        stock =
-          (fun () ->
-            Stock.packages ~release:"/boot/system/data/airos/release"
-              ~records:"/boot/system/packages/administrative/airos/releases");
         all = (fun () -> Remixes.all ~folder);
         delete = Remixes.delete ~folder;
         icon = Remixes.icon ~folder;

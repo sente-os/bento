@@ -41,7 +41,6 @@ type remixes = {
   add : string -> (Remix.t, Remixes.error) result;
   save : string -> Remix.t -> (unit, Remixes.error) result;
   new_id : unit -> string;  (** No other remix's. *)
-  stock : unit -> string list option;  (** {!Stock.packages}. *)
   all : unit -> Remix.t list;
   delete : Remix.t -> (unit, Remixes.error) result;
   icon : Remix.t -> string option;
