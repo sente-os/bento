@@ -741,7 +741,11 @@ let remix_found =
       find t "haiku";
       shows t "Nothing found";
       find t "mine";
-      shows t "Nothing found";
+      List.iter (shows t)
+        [
+          "Nothing found";
+          "No repository offers Mine, so a remix cannot install it";
+        ];
       next t;
       find t "mine";
       shows t {|heading "Uninstall (0 of 1)"|})

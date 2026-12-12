@@ -834,9 +834,22 @@ let maker t ~editing ~on_made ~on_cancel =
     without (R.get uninstalls) (R.get found_uninstalls)
   in
   let first l = List.filteri (fun i _ -> i < most_found) l in
-  let is_cut () =
-    List.compare_length_with (more_installs ()) most_found > 0
-    || List.compare_length_with (more_uninstalls ()) most_found > 0
+  let is_cut = function
+    | Install -> List.compare_length_with (more_installs ()) most_found > 0
+    | Uninstall -> List.compare_length_with (more_uninstalls ()) most_found > 0
+    | Save -> false
+  in
+  (* Found, but offered by no repository, so no other computer could install
+     it: what came with the system, or from a file. *)
+  let unoffered () =
+    if not (searching t) then []
+    else
+      List.filter_map
+        (fun (e : C.entry) ->
+          match repository e with
+          | Some _ -> None
+          | None -> Some (t.packages.title e))
+        (matching (fun _ -> true))
   in
   let items_of = function
     | Install ->
@@ -1023,14 +1036,20 @@ let maker t ~editing ~on_made ~on_cancel =
   let parts () =
     match R.get section with
     | Save -> [ "save" ]
-    | (Install | Uninstall) as s ->
+    | (Install | Uninstall) as s -> (
         let shelf =
           match s with Install -> "install" | Uninstall | Save -> "uninstall"
         in
         if not (searching t) then
           shelf :: (if List.is_empty (items_of s) then [ "hint" ] else [])
-        else if List.is_empty (found t (items_of s)) then [ "nothing" ]
-        else shelf :: (if is_cut () then [ "cut" ] else [])
+        else
+          (if List.is_empty (found t (items_of s)) then [ "nothing" ]
+           else [ shelf ])
+          @ (if is_cut s then [ "cut" ] else [])
+          @
+          match s with
+          | Install when not (List.is_empty (unoffered ())) -> [ "unoffered" ]
+          | Install | Uninstall | Save -> [])
   in
   let shelf_of s =
     shelf t ~title:(title s) ~items:(fun () -> items_of s) ~on_choose
@@ -1055,6 +1074,21 @@ let maker t ~editing ~on_made ~on_cancel =
     />
   in
   let is_last () = is_at Save in
+  let unoffered_text () =
+    let names = unoffered () in
+    (* Five, and how many more past six. *)
+    let shown =
+      if List.compare_length_with names 6 > 0 then
+        List.filteri (fun i _ -> i < 5) names
+        @ [ Printf.sprintf "%d more" (List.length names - 5) ]
+      else names
+    in
+    Printf.sprintf
+      "No repository offers %s, so a remix cannot install %s: what came with \
+       the system or from a file is not offered."
+      (Decision.and_list shown)
+      (match names with [ _ ] -> "it" | _ -> "them")
+  in
   let hint () =
     Printf.sprintf "Search for the apps and command-line tools it %s"
       (match R.get section with
@@ -1083,6 +1117,7 @@ let maker t ~editing ~on_made ~on_cancel =
               | "uninstall" -> shelf_of Uninstall
               | "save" -> naming ()
               | "hint" -> <Label>(hint ())</Label>
+              | "unoffered" -> <Paragraph>(unoffered_text ())</Paragraph>
               | "cut" ->
                   <Label>
                     (Printf.sprintf
