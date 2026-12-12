@@ -942,10 +942,9 @@ let maker t ~editing ~on_made ~on_cancel =
     | Save -> "Save"
   in
   let section, set_section = R.create_signal Install in
-  let go section =
-    R.set set_query "";
-    R.set set_section section
-  in
+  (* The search stays: the field is never given text, as one given what it
+     has just said can lose what was typed since. *)
+  let go section = R.set set_section section in
   let beside n =
     List.find_opt (fun s -> place s = place (R.get section) + n) sections
   in
@@ -1059,7 +1058,7 @@ let maker t ~editing ~on_made ~on_cancel =
       <Text_field
         label="Find:"
         enabled=(not (is_at Save))
-        text=(R.get query)
+        text=""
         on_change=(R.set set_query)
       />
     </Frame>
