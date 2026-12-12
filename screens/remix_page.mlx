@@ -685,6 +685,17 @@ let gone t stock =
       (not (is_installed t name)) && Decision.remix_can_uninstall name)
     (List.sort_uniq String.compare stock)
 
+(* Its apps still here, which a remix may take away too. *)
+let kept t stock =
+  List.filter
+    (fun name ->
+      Decision.remix_can_uninstall name
+      &&
+      match t.packages.entry name with
+      | Some ({ kind = App; _ } as e) -> C.is_installed e
+      | Some { kind = Tool | Other; _ } | None -> false)
+    (List.sort_uniq String.compare stock)
+
 let added t stock =
   List.filter
     (fun (e : C.entry) ->
@@ -788,12 +799,17 @@ let maker t ~editing ~on_made ~on_cancel =
   let uninstall_choice ~offered name =
     choice ~key:("uninstall " ^ name) ~package:name ~note:"" ~offered
   in
+  (* What is gone ticked, as it was; what is here to choose. *)
   let uninstalls () =
     let has = base_uninstall () in
+    let others names =
+      without has names |> without (named_in (base_install ()))
+    in
     List.map (uninstall_choice ~offered:true) has
     @ List.map
         (uninstall_choice ~offered:(not (is_edited ())))
-        (from (gone t) |> without has |> without (named_in (base_install ())))
+        (others (from (gone t)))
+    @ List.map (uninstall_choice ~offered:false) (others (from (kept t)))
   in
   let install_choice ~offered (i : Remix.install) =
     choice ~key:("install " ^ i.package) ~package:i.package ~note:i.repository

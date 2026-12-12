@@ -792,6 +792,25 @@ let remix_edited =
       edit t;
       Alcotest.(check int) "again" 3 (saved t c).revision)
 
+let remix_kept_app =
+  test "an app air/OS came with, still here, may be taken away"
+    ~with_:(fun c ->
+      with_changes c;
+      c.stock <- Some [ "haiku"; "nano"; "wifi"; "clock" ];
+      c.installed <- app "clock" :: c.installed)
+    (fun t c ->
+      making t;
+      List.iter (shows t) [ "Apps to remove (1)"; "Clock" ];
+      Headless.press t "Clock";
+      Headless.settle t;
+      shows t "Apps to remove (2)";
+      ignore (saved t c : Remix.t);
+      match made c with
+      | None -> Alcotest.fail "not kept"
+      | Some r ->
+          Alcotest.(check (list string))
+            "uninstalls" [ "wifi"; "clock" ] r.uninstall)
+
 let remix_named_apart =
   test "a second one made is named apart from the first" ~with_:with_changes
     (fun t c ->
@@ -903,6 +922,7 @@ let () =
           remix_card;
           remix_edited;
           remix_edited_others;
+          remix_kept_app;
           remix_named_apart;
           remix_edit_left;
           remix_shared;
