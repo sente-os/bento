@@ -447,15 +447,18 @@ let card t ~on_choose choice =
   </Tile>
 
 (* Those a search finds, or all. *)
+(* By name, summary or repository. *)
 let found t =
   List.filter (fun c ->
-      let summary =
-        Option.fold ~none:""
-          ~some:(fun (e : C.entry) -> e.package.summary)
-          (t.packages.entry c.package)
+      let about =
+        match t.packages.entry c.package with
+        | Some { package; source = Repository name; _ } ->
+            [ package.summary; name ]
+        | Some { package; source = Local | Saved; _ } -> [ package.summary ]
+        | None -> []
       in
       C.matches (R.get t.query)
-        (String.concat " " [ named t c.package; c.package; summary ]))
+        (String.concat " " (named t c.package :: c.package :: about)))
 
 (* The changes of a kind, while there are any, under their heading. *)
 let shelf t ~title ~items ~on_choose =
@@ -479,7 +482,7 @@ let shelf t ~title ~items ~on_choose =
               />)
           </Show>
           <Heading>
-            (match (enabled (R.get items), List.length (R.get items)) with
+            (match (enabled (R.get shown), List.length (R.get shown)) with
             | [], n -> Printf.sprintf "%s (%d)" title n
             | able, n ->
                 Printf.sprintf "%s (%d of %d)" title
@@ -796,7 +799,8 @@ let maker t ~editing ~on_made ~on_cancel =
         is_named e && may e
         && C.matches (R.get query)
              (String.concat " "
-                [ t.packages.title e; e.package.name; e.package.summary ]))
+                ([ t.packages.title e; e.package.name; e.package.summary ]
+                @ Option.to_list (repository e))))
       (t.packages.entries ())
   in
   (* Install's among what the repositories offer; Uninstall's among what a
@@ -838,18 +842,6 @@ let maker t ~editing ~on_made ~on_cancel =
     | Install -> List.compare_length_with (more_installs ()) most_found > 0
     | Uninstall -> List.compare_length_with (more_uninstalls ()) most_found > 0
     | Save -> false
-  in
-  (* Found, but offered by no repository, so no other computer could install
-     it: what came with the system, or from a file. *)
-  let unoffered () =
-    if not (searching t) then []
-    else
-      List.filter_map
-        (fun (e : C.entry) ->
-          match repository e with
-          | Some _ -> None
-          | None -> Some (t.packages.title e))
-        (matching (fun _ -> true))
   in
   let items_of = function
     | Install ->
@@ -1035,7 +1027,7 @@ let maker t ~editing ~on_made ~on_cancel =
   let parts () =
     match R.get section with
     | Save -> [ "save" ]
-    | (Install | Uninstall) as s -> (
+    | (Install | Uninstall) as s ->
         let shelf =
           match s with Install -> "install" | Uninstall | Save -> "uninstall"
         in
@@ -1044,11 +1036,7 @@ let maker t ~editing ~on_made ~on_cancel =
         else
           (if List.is_empty (found t (items_of s)) then [ "nothing" ]
            else [ shelf ])
-          @ (if is_cut s then [ "cut" ] else [])
-          @
-          match s with
-          | Install when not (List.is_empty (unoffered ())) -> [ "unoffered" ]
-          | Install | Uninstall | Save -> [])
+          @ if is_cut s then [ "cut" ] else []
   in
   let shelf_of s =
     shelf t ~title:(title s) ~items:(fun () -> items_of s) ~on_choose
@@ -1073,21 +1061,6 @@ let maker t ~editing ~on_made ~on_cancel =
     />
   in
   let is_last () = is_at Save in
-  let unoffered_text () =
-    let names = unoffered () in
-    (* Five, and how many more past six. *)
-    let shown =
-      if List.compare_length_with names 6 > 0 then
-        List.filteri (fun i _ -> i < 5) names
-        @ [ Printf.sprintf "%d more" (List.length names - 5) ]
-      else names
-    in
-    Printf.sprintf
-      "No repository offers %s, so a remix cannot install %s: what came with \
-       the system or from a file is not offered."
-      (Decision.and_list shown)
-      (match names with [ _ ] -> "it" | _ -> "them")
-  in
   let hint () =
     Printf.sprintf "Search for the apps and command-line tools it %s"
       (match R.get section with
@@ -1116,14 +1089,19 @@ let maker t ~editing ~on_made ~on_cancel =
               | "uninstall" -> shelf_of Uninstall
               | "save" -> naming ()
               | "hint" -> <Label>(hint ())</Label>
-              | "unoffered" -> <Paragraph>(unoffered_text ())</Paragraph>
               | "cut" ->
                   <Label>
                     (Printf.sprintf
                        "Only the first %d found of each: type more of a name"
                        most_found)
                   </Label>
-              | _ -> <Label>"Nothing found"</Label>)
+              | _ ->
+                  <Label>
+                    (match R.get section with
+                    | Install ->
+                        "Nothing found among what your repositories offer"
+                    | Uninstall | Save -> "Nothing found")
+                  </Label>)
           </For>
         </Scroll>
         <Separator />
