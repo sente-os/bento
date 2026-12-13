@@ -97,11 +97,15 @@ val is_installed : entry -> bool
 val matches : string -> string -> bool
 (** Whether a text has each word of a query. *)
 
+val finds : string -> entry -> bool
+(** Whether every word of a query is found in an entry: in its package's name,
+    its app's name, its summary or who made it ({!makers}), whatever the case. A
+    query of no words finds every entry. *)
+
 val search : string -> entry list -> entry list
-(** [search query entries] are the entries every word of [query] is found in, by
-    name or summary, whatever the case: those whose name starts with the query
-    first, then those whose name holds it, then the rest, each in the order
-    given. A query of no words finds every entry. *)
+(** [search query entries] are the entries {!finds} finds: those whose name
+    starts with the query first, then those whose name holds it, then the rest,
+    each in the order given. *)
 
 val missing : string -> string option
 (** [missing message] is what a package needs and no repository offers, if

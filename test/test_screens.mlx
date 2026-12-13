@@ -742,7 +742,7 @@ let remix_found =
       shows t "Nothing found";
       find t "mine";
       shows t "Nothing found among what your repositories offer";
-      find t "far";
+      find t "itself";
       List.iter (shows t) [ "Paint"; "Zip" ];
       next t;
       find t "mine";

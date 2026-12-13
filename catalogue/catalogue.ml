@@ -243,20 +243,31 @@ let matches query text =
   |> String.split_on_char ' '
   |> List.for_all (fun word -> String.equal word "" || contains ~sub:word text)
 
+let words query =
+  String.split_on_char ' ' (String.lowercase_ascii (String.trim query))
+  |> List.filter (fun w -> not (String.equal w ""))
+
+(* What a search looks in. *)
+let searched e =
+  String.lowercase_ascii
+    (String.concat " "
+       ((e.package.name :: Option.to_list (app_name e.package))
+       @ (e.package.summary :: makers e.package)))
+
+let finds query e =
+  let text = searched e in
+  List.for_all (fun word -> contains ~sub:word text) (words query)
+
 let search query entries =
   let query = String.lowercase_ascii (String.trim query) in
-  let words =
-    String.split_on_char ' ' query
-    |> List.filter (fun w -> not (String.equal w ""))
-  in
-  match words with
+  match words query with
   | [] -> entries
-  | _ ->
+  | words ->
       let found =
         List.filter_map
           (fun e ->
             let name = String.lowercase_ascii e.package.name in
-            let text = name ^ " " ^ String.lowercase_ascii e.package.summary in
+            let text = searched e in
             if List.for_all (fun word -> contains ~sub:word text) words then
               let rank =
                 if String.starts_with ~prefix:query name then 0

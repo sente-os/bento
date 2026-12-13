@@ -447,18 +447,12 @@ let card t ~on_choose choice =
   </Tile>
 
 (* Those a search finds, or all. *)
-(* By name, summary or repository. *)
+(* As Bento's search finds them, or by name what it does not know. *)
 let found t =
   List.filter (fun c ->
-      let about =
-        match t.packages.entry c.package with
-        | Some { package; source = Repository name; _ } ->
-            [ package.summary; name ]
-        | Some { package; source = Local | Saved; _ } -> [ package.summary ]
-        | None -> []
-      in
-      C.matches (R.get t.query)
-        (String.concat " " (named t c.package :: c.package :: about)))
+      match t.packages.entry c.package with
+      | Some e -> C.finds (R.get t.query) e
+      | None -> C.matches (R.get t.query) c.package)
 
 (* The changes of a kind, while there are any, under their heading. *)
 let shelf t ~title ~items ~on_choose =
@@ -794,14 +788,10 @@ let maker t ~editing ~on_made ~on_cancel =
     choice ~key:(uninstall_key name) ~package:name ~note:""
   in
   let matching may =
-    List.filter
-      (fun (e : C.entry) ->
-        is_named e && may e
-        && C.matches (R.get query)
-             (String.concat " "
-                ([ t.packages.title e; e.package.name; e.package.summary ]
-                @ Option.to_list (repository e))))
-      (t.packages.entries ())
+    C.search (R.get query)
+      (List.filter
+         (fun (e : C.entry) -> is_named e && may e)
+         (t.packages.entries ()))
   in
   (* Install's among what the repositories offer; Uninstall's among what a
      remix may take away, installed or not. *)
