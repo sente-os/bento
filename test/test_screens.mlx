@@ -578,7 +578,8 @@ let remix_shown =
           "Says it is by Ada";
           "far does not offer it";
           "you do not have the repository elsewhere";
-          "Already done (2)";
+          "Already installed (1)";
+          "Already uninstalled (1)";
           "Not possible (3)";
           "2 changes to make";
           "stays, as the system needs it";

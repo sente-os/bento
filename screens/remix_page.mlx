@@ -466,7 +466,7 @@ let page t ~opened =
   let on_choose key chosen =
     R.update t.set_left_out ((if chosen then Names.remove else Names.add) key)
   in
-  let standing pick () =
+  let standing ?(of_ = every) pick () =
     items (fun r ->
         List.filter_map
           (fun item ->
@@ -482,11 +482,15 @@ let page t ~opened =
                   chosen;
                 })
               (pick (state t item)))
-          (every r))
+          (of_ r))
   in
-  let already =
-    standing (function Already -> Some ("", true) | To_do | Cannot _ -> None)
+  (* Apart, as "done" would not say whether it is there or gone. *)
+  let already of_ =
+    standing ~of_ (function
+      | Already -> Some ("", true)
+      | To_do | Cannot _ -> None)
   in
+  let installed = already installs and uninstalled = already uninstalls in
   let impossible =
     standing (function
       | Cannot why -> Some (why, false)
@@ -513,12 +517,19 @@ let page t ~opened =
         ("install", any (to_do installs));
         ("uninstall", any (to_do uninstalls));
         ("impossible", any impossible);
-        ("already", any already);
+        ("installed", any installed);
+        ("uninstalled", any uninstalled);
         ( "nothing",
           searching t
           && not
                (List.exists any
-                  [ to_do installs; to_do uninstalls; already; impossible ]) );
+                  [
+                    to_do installs;
+                    to_do uninstalls;
+                    installed;
+                    uninstalled;
+                    impossible;
+                  ]) );
         ("unsupported", not (List.is_empty (unsupported ())));
       ]
   in
@@ -570,7 +581,10 @@ let page t ~opened =
             shelf t ~title:"Install" ~items:(to_do installs) ~on_choose
         | "uninstall" ->
             shelf t ~title:"Uninstall" ~items:(to_do uninstalls) ~on_choose
-        | "already" -> shelf t ~title:"Already done" ~items:already ~on_choose
+        | "installed" ->
+            shelf t ~title:"Already installed" ~items:installed ~on_choose
+        | "uninstalled" ->
+            shelf t ~title:"Already uninstalled" ~items:uninstalled ~on_choose
         | "nothing" -> <Label>"Nothing found"</Label>
         | "impossible" ->
             shelf t ~title:"Not possible" ~items:impossible ~on_choose
