@@ -78,6 +78,31 @@ let category_name = function
    server does, the apps and tools our two repositories offer. *)
 let category_table =
   [
+    ("ditty", Audio);
+    ("amp", Audio);
+    ("cally", Productivity);
+    ("aircal", Productivity);
+    ("markdown", Productivity);
+    ("telly", Video);
+    ("airtime", Video);
+    ("airshot", Graphics);
+    ("spotty", System);
+    ("airtop", System);
+    ("airimager", System);
+    ("clipper", System);
+    ("dockbert", System);
+    ("secrets", System);
+    ("linuxvm", System);
+    ("timesync", System);
+    ("summit", Internet);
+    ("rclone", Internet);
+    ("corsixth", Games);
+    ("ioquake3", Games);
+    ("openttd", Games);
+    ("cmake", Development);
+    ("nodejs22", Development);
+    ("postgresql18", Development);
+    ("docker_cli", Development);
     ("games", Games);
     ("julius", Games);
     ("half_life", Games);

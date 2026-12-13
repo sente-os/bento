@@ -533,7 +533,7 @@ let updatable entries =
    and command-line tools, as Bazaar shows apps: libraries and the like are
    installed with what needs them, and found by search. *)
 type section =
-  | Discover
+  | All
   | Installed
   | Updates
   | Remixes
@@ -542,7 +542,7 @@ type section =
 
 let same_section a b =
   match (a, b) with
-  | Discover, Discover
+  | All, All
   | Installed, Installed
   | Updates, Updates
   | Remixes, Remixes
@@ -550,7 +550,7 @@ let same_section a b =
       true
   | Category a, Category b ->
       String.equal (C.category_name a) (C.category_name b)
-  | (Discover | Installed | Updates | Remixes | Category _ | Tools), _ -> false
+  | (All | Installed | Updates | Remixes | Category _ | Tools), _ -> false
 
 let in_category category (e : C.entry) =
   match C.category_of e.package.name with
@@ -559,7 +559,7 @@ let in_category category (e : C.entry) =
 
 let of_section section entries =
   match section with
-  | Discover -> entries
+  | All -> entries
   | Installed -> installed_only entries
   | Updates -> updatable entries
   | Remixes -> []
@@ -578,7 +578,7 @@ let shown_in section ~libraries entries =
 (* The system's icons for each section, as Haiku draws those things; Games'
    own for games. *)
 let section_icon m : section -> Icon.source = function
-  | Discover -> Type "application/x-vnd.haiku-package"
+  | All -> Type "application/x-vnd.haiku-package"
   | Installed -> Type "application/x-vnd.Be-volume"
   | Updates -> Type "application/x-vnd.Haiku-SoftwareUpdater"
   | Remixes -> Type "application/x-vnd.Haiku-Appearance"
@@ -626,12 +626,13 @@ let sidebar m ~libraries =
   in
   [
     Sidebar.Heading "Bento";
-    entry Discover "Discover";
     counted Installed "Installed";
     entry Updates
       (if waiting = 0 then "Updates" else Printf.sprintf "Updates (%d)" waiting);
     entry Remixes "Remixes";
     Sidebar.Heading "Categories";
+    (* Every category at once, as HaikuDepot's "All categories". *)
+    counted All "All";
   ]
   @ categories
   @ [ counted Tools "Command-line tools" ]
@@ -709,6 +710,28 @@ let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
   in
   let headed () =
     several [ apps; tools; others ] || system_waits () || system_installed ()
+  in
+  let everything () = same_section (R.get section) All in
+  (* All, by category in the sidebar's order: then the tools of none, and
+     what is of no kind or category. *)
+  let groups =
+    R.create_memo (fun () ->
+        let in_none (e : C.entry) =
+          Option.is_none (C.category_of e.package.name)
+        in
+        List.filter
+          (fun (_, entries) -> not (List.is_empty entries))
+          (List.map
+             (fun c ->
+               (C.category_name c, List.filter (in_category c) (R.get all)))
+             C.categories
+          @ [
+              ( "Command-line tools",
+                List.filter in_none (of_kind Tool (R.get all)) );
+              ( "Other",
+                List.filter in_none
+                  (of_kind App (R.get all) @ of_kind Other (R.get all)) );
+            ]))
   in
   let names () = List.map (fun (e : C.entry) -> e.package.name) (R.get all) in
   let chosen () =
@@ -849,7 +872,20 @@ let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
           />
         </Column>)
     </Show>
-    <Show when_=(not (updates ()))>
+    <Show when_=(everything ())>
+      (fun () ->
+        <For key=fst each=(R.get groups)>
+          (fun group ->
+            <Shelf
+              model=m
+              title=(fst (R.get group))
+              headed=true
+              entries=(snd (R.get group))
+              on_open
+            />)
+        </For>)
+    </Show>
+    <Show when_=(not (updates () || everything ()))>
       (fun () ->
         <Column>
           <Shelf
@@ -1361,10 +1397,10 @@ let make (computer : Computer.t) ~repositories ~entries () =
   in
   let libraries = computer.flag "show libraries" ~default:false in
   let skipped = computer.text "skipped updates" ~default:"" in
-  let place, set_place = R.create_signal (Section Discover) in
+  let place, set_place = R.create_signal (Section All) in
   (* A package's page keeps the section it was opened from selected, as
      Games' keeps a game's console. *)
-  let section, set_section = R.create_signal Discover in
+  let section, set_section = R.create_signal All in
   (* On Remixes' pages the search is for what they show, and ends with them. *)
   let remix_query, set_remix_query = R.create_signal "" in
   let move next =
@@ -1403,7 +1439,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
     | Results ->
         R.set set_query text;
         if not (searching ()) then back ()
-    | Section (Discover | Installed | Updates | Category _ | Tools)
+    | Section (All | Installed | Updates | Category _ | Tools)
     | Package _ | System ->
         R.set set_query text;
         if searching () then go Results
@@ -1441,10 +1477,9 @@ let make (computer : Computer.t) ~repositories ~entries () =
             shown_in s ~libraries:(R.get (fst libraries)) (R.get m.entries)
           with
           | [] ->
-              R.untrack (fun () ->
-                  leave (Section s) ~otherwise:(Section Discover))
+              R.untrack (fun () -> leave (Section s) ~otherwise:(Section All))
           | _ :: _ -> ())
-      | Section (Discover | Installed | Updates | Remixes | Tools)
+      | Section (All | Installed | Updates | Remixes | Tools)
       | Results | Package _ | System | Remix _ ->
           ());
   let show_package name = go (Package name) in
@@ -1515,7 +1550,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
         text=(match R.get place with
              | Results -> R.get query
              | Section Remixes | Remix _ -> R.get remix_query
-             | Section (Discover | Installed | Updates | Category _ | Tools)
+             | Section (All | Installed | Updates | Category _ | Tools)
              | Package _ | System ->
                  "")
         on_change=on_search
@@ -1531,7 +1566,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
       <Checkbox
         enabled=(match R.get place with
                 | Section Remixes | Remix _ -> false
-                | Section (Discover | Installed | Updates | Category _ | Tools)
+                | Section (All | Installed | Updates | Category _ | Tools)
                 | Results | Package _ | System ->
                     true)
         checked=(R.get (fst libraries))
@@ -1651,8 +1686,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
       <Pages
         shown=(match R.get place with
               | Section Remixes -> 4
-              | Section (Discover | Installed | Updates | Category _ | Tools) ->
-                  0
+              | Section (All | Installed | Updates | Category _ | Tools) -> 0
               | Results -> 1
               | Package _ -> 2
               | System -> 3

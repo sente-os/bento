@@ -528,6 +528,13 @@ let updates_newer =
       updates_shown t;
       shows t "Command-line tools (2 of 2)")
 
+let all_grouped =
+  test "All, the first category, heads its cards by category" (fun t _c ->
+      hides t "Discover";
+      shows t "[Categories]";
+      shows t {|heading "Command-line tools"|};
+      shows t {|heading "Other"|})
+
 let adding t address =
   Headless.press t "Repositories…";
   Headless.settle t;
@@ -1047,6 +1054,7 @@ let () =
           remix_unticked;
           remix_still;
           update_between_files;
+          all_grouped;
           repository_bare;
           repository_none;
           updates_all;
