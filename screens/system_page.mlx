@@ -130,9 +130,18 @@ let in_turn m first work =
         (fun e -> R.set m.set_problem (S.error_to_string e))
         result)
 
+(* Between files the engine knows no fraction: the bar keeps the last,
+   rather than going and coming back with each file. *)
 let rec follow m =
   m.wait ();
-  R.set m.set_work (Installing (m.computer.progress ()));
+  let now : S.progress = m.computer.progress () in
+  let now =
+    match (now.fraction, R.get m.work) with
+    | None, Installing { fraction = Some _ as last; _ } ->
+        { now with fraction = last }
+    | (None | Some _), (Idle | Installing _ | Changing _) -> now
+  in
+  R.set m.set_work (Installing now);
   follow m
 
 let install m (r : S.release) =
@@ -433,8 +442,8 @@ let page m =
       (actions m)
       <Show
         when_=(match R.get m.work with
-              | Installing { fraction = Some _; _ } -> true
-              | Installing { fraction = None; _ } | Idle | Changing _ -> false)>
+              | Installing _ -> true
+              | Idle | Changing _ -> false)>
         (fun () ->
           <Progress
             value=(match R.get m.work with

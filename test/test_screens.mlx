@@ -33,6 +33,7 @@ type computer = {
   remixes : string;  (** The folder they are kept in. *)
   mutable done_ : string list;  (** What was done, newest first. *)
   mutable skipped : string;  (** As the setting keeps it. *)
+  mutable fraction : float option;  (** Of air/OS's update. *)
 }
 
 let verb : P.change -> string = function
@@ -62,6 +63,7 @@ let computer () =
     remixes = Filename.temp_dir "remixes" "";
     done_ = [];
     skipped = "";
+    fraction = Some 0.5;
   }
 
 let note c what = c.done_ <- what :: c.done_
@@ -130,7 +132,7 @@ let screens c ~wait : Bento_screens.Computer.t =
         cancel = (fun () -> note c "cancel");
         progress =
           (fun () ->
-            { doing = "Downloading"; fraction = Some 0.5; stoppable = true });
+            { doing = "Downloading"; fraction = c.fraction; stoppable = true });
         go_back = (fun v -> does c ("go back " ^ v.state) ());
         retry = does c "retry";
         keep_running = does c "keep";
@@ -423,6 +425,22 @@ let queued_is_blocked =
       Eio.Promise.resolve finish ();
       shows t "air/OS has a change to finish first";
       did t c [ "install new" ])
+
+let update_between_files =
+  test "between files the bar stays" ~with_:newer (fun t c ->
+      let installed, finish = Eio.Promise.create () in
+      c.install <-
+        (fun () ->
+          Eio.Promise.await installed;
+          Ok ());
+      start_update t;
+      Headless.press t "air/OS";
+      shows t "progress";
+      c.fraction <- None;
+      Headless.settle t;
+      shows t "Downloading";
+      shows t "progress";
+      Eio.Promise.resolve finish ())
 
 let update_paused =
   test "an update is paused, and resumed" ~with_:newer (fun t c ->
@@ -998,6 +1016,7 @@ let () =
           remix_one_way;
           remix_unticked;
           remix_still;
+          update_between_files;
           updates_all;
           updates_unticked;
           updates_skipped;
