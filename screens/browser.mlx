@@ -1675,6 +1675,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
      drifting apart on a wide screen. *)
   <Window
     size=(60., 45.)
+    document=true
     max_width=76.
     margin=No_spacing
     toolbar
