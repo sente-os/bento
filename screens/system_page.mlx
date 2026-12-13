@@ -475,7 +475,9 @@ let page m =
     <Banner background=(Some Header.background) icon=(Some icon)>
       "air/OS"
     </Banner>
-    <Column margin=Window_spacing>
+    (* Its parts apart, and its text apart from its details, as a
+       package's page. *)
+    <Column margin=Window_spacing spacing=(Ems 1.)>
       (actions m)
       <Show
         when_=(match R.get m.work with
@@ -487,7 +489,7 @@ let page m =
       <Show when_=(not (String.equal (R.get m.problem) ""))>
         (fun () -> <Paragraph>(R.get m.problem)</Paragraph>)
       </Show>
-      <Row>
+      <Row spacing=(Ems 2.5)>
         <Column>
           <Paragraph>(explanation m)</Paragraph>
           <Paragraph>

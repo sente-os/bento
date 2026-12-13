@@ -1015,7 +1015,7 @@ let package_page m ~opened =
       icon=(Some (icon ()))>
       (field title)
     </Banner>
-    <Column margin=Window_spacing>
+    <Column margin=Window_spacing spacing=(Ems 1.)>
       (* As every section's head: what it is at the left, and what can be
          done with it at the right, then how that is going. *)
       <Row>
@@ -1085,7 +1085,7 @@ let package_page m ~opened =
           </Paragraph>)
       </Show>
       (* The description beside the details, as Games' game page. *)
-      <Row>
+      <Row spacing=(Ems 2.5)>
         <Column>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
           <Label>
