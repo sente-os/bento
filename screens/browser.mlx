@@ -1562,10 +1562,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
       />
     </Frame>
   in
-  (* A window is no wider than its toolbar, as Settings': this room, which
-     grows so far and no further, keeps a page's parts from drifting apart
-     on a wide screen, at three cards abreast. *)
-  let room = <Frame width=(At_most 41.)><Glue /></Frame> in
+  let room = <Glue /> in
   let toolbar =
     <Navigator>
       <Navigator.Back enabled=(has behind ()) on_click=back />
@@ -1674,8 +1671,11 @@ let make (computer : Computer.t) ~repositories ~entries () =
     Remix_page.menu remixes ~can_edit:can_make ~opened:opened_remix
       ~on_edit:(fun id -> make_remix (Some id))
   in
+  (* No wider than three cards abreast, which keeps a page's parts from
+     drifting apart on a wide screen. *)
   <Window
     size=(60., 45.)
+    max_width=76.
     margin=No_spacing
     toolbar
     shortcuts
