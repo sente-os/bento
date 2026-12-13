@@ -32,6 +32,7 @@ type computer = {
   mutable install : unit -> (unit, [ S.error | `Cancelled ]) result;
   remixes : string;  (** The folder they are kept in. *)
   mutable done_ : string list;  (** What was done, newest first. *)
+  mutable skipped : string;  (** As the setting keeps it. *)
 }
 
 let verb : P.change -> string = function
@@ -60,6 +61,7 @@ let computer () =
     install = (fun () -> Ok ());
     remixes = Filename.temp_dir "remixes" "";
     done_ = [];
+    skipped = "";
   }
 
 let note c what = c.done_ <- what :: c.done_
@@ -140,6 +142,16 @@ let screens c ~wait : Bento_screens.Computer.t =
       (fun name ~default ->
         let value, set =
           R.create_signal (default || String.equal name "show libraries")
+        in
+        ( value,
+          fun answer ->
+            R.set set answer;
+            Ok () ));
+    text =
+      (fun name ~default ->
+        let value, set =
+          R.create_signal
+            (if String.equal name "skipped updates" then c.skipped else default)
         in
         ( value,
           fun answer ->
@@ -392,7 +404,7 @@ let start_update t =
   shows t "Updates (1)";
   Headless.select t "Updates (1)";
   Headless.settle t;
-  Headless.press t ("Update to " ^ release.title);
+  Headless.press t "Update";
   Headless.settle t
 
 let queued_is_blocked =
@@ -447,6 +459,49 @@ let update_fails =
       Headless.press t "air/OS";
       shows t "The disk is full.";
       shows t {|button "Update"|})
+
+(* nano and wifi, each with a newer version offered. *)
+let with_updates ?(skipped = "") c =
+  c.offered <- [ package ~version:"1-2" "nano"; package ~version:"1-2" "wifi" ];
+  c.skipped <- skipped
+
+let updates_shown t =
+  Headless.select t "Updates (2)";
+  Headless.settle t
+
+let updates_all =
+  test "every update is ticked, and Update updates them" ~with_:with_updates
+    (fun t c ->
+      updates_shown t;
+      shows t "Command-line tools (2 of 2)";
+      Headless.press t "Update";
+      Headless.settle t;
+      did t c [ "update nano wifi" ])
+
+let updates_unticked =
+  test "unticked, none is updated" ~with_:with_updates (fun t c ->
+      updates_shown t;
+      Headless.press t "";
+      shows t "Command-line tools (0 of 2)";
+      shows t "0 of 2 chosen to update";
+      shows t {|button "Update" disabled|};
+      did t c [])
+
+let updates_skipped =
+  test "one skipped stays so, and the rest are updated"
+    ~with_:(with_updates ~skipped:"wifi=1-2") (fun t c ->
+      updates_shown t;
+      shows t "Command-line tools (1 of 2)";
+      shows t "1 of 2 chosen to update";
+      Headless.press t "Update";
+      Headless.settle t;
+      did t c [ "update nano" ])
+
+let updates_newer =
+  test "a newer one than was skipped is ticked again"
+    ~with_:(with_updates ~skipped:"wifi=1-1") (fun t _c ->
+      updates_shown t;
+      shows t "Command-line tools (2 of 2)")
 
 let no_network =
   test "no network is told of"
@@ -943,6 +998,10 @@ let () =
           remix_one_way;
           remix_unticked;
           remix_still;
+          updates_all;
+          updates_unticked;
+          updates_skipped;
+          updates_newer;
           remix_card;
           remix_edited;
           remix_edited_others;

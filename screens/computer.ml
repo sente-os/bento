@@ -53,6 +53,11 @@ type t = {
     default:bool ->
     bool Guitype.Reactive.accessor
     * (bool -> (unit, Guitype.Setting.error) result);
+  text :
+    string ->
+    default:string ->
+    string Guitype.Reactive.accessor
+    * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
 }
 
@@ -144,5 +149,6 @@ let this ~mono_clock =
         set_settings = S.set_settings;
       };
     flag = Guitype.Setting.flag;
+    text = Guitype.Setting.text;
     wait = Eio.Time.Mono.sleep_span mono_clock;
   }

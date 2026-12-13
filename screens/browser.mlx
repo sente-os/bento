@@ -407,6 +407,82 @@ module Card = struct
     </Tile>
 end
 
+(* An update as a tile to tick, as a remix's changes are: ticked, it is
+   among those Update updates. *)
+module Update_card = struct
+  let make ~model ~entry ~is_chosen ~on_choose ~on_open () =
+    let m = R.get model and e () = (R.get entry : C.entry) in
+    let busy () = Names.mem (e ()).package.name (R.get m.tasks) in
+    <Tile
+      icon=(icon_of m (e ())) on_click=(fun () -> on_open (e ()).package.name)>
+      <Tile.Name>(title (e ()))</Tile.Name>
+      <Tile.Text>(e ()).package.summary</Tile.Text>
+      <Row>
+        <Tile.Text>(card_status m (e ()))</Tile.Text>
+        <Checkbox
+          enabled=(not (busy ()))
+          checked=(R.get is_chosen (e ()))
+          on_toggle=(on_choose (e ()))
+        />
+      </Row>
+    </Tile>
+end
+
+(* A kind's updates under its heading, which ticks them all and says how
+   many are. *)
+module Update_shelf = struct
+  let make ~model ~title ~entries ~is_chosen ~on_choose ~on_open () =
+    let entries () = (R.get entries : C.entry list) in
+    let ticked () = List.filter (R.get is_chosen) (entries ()) in
+    <Show when_=(not (List.is_empty (entries ())))>
+      (fun () ->
+        <Column>
+          <Row>
+            <Checkbox
+              checked=(List.compare_lengths (ticked ()) (entries ()) = 0)
+              on_toggle=(fun yes ->
+                          List.iter (fun e -> on_choose e yes) (entries ()))
+            />
+            <Heading>
+              (Printf.sprintf "%s (%d of %d)" (R.get title)
+                 (List.length (ticked ()))
+                 (List.length (entries ())))
+            </Heading>
+            <Glue />
+          </Row>
+          <For
+            layout=(Grid 18.)
+            key=(fun (e : C.entry) -> e.package.name)
+            each=(entries ())>
+            (fun entry ->
+              <Update_card
+                model=(R.get model)
+                entry=(R.get entry)
+                is_chosen=(R.get is_chosen)
+                on_choose
+                on_open
+              />)
+          </For>
+        </Column>)
+    </Show>
+end
+
+(* An update left unticked, by its package and the version it would
+   bring, kept as "name=version" between commas. *)
+let skipped_of text =
+  String.split_on_char ',' text
+  |> List.filter_map (fun pair ->
+      match String.index_opt pair '=' with
+      | Some i ->
+          Some
+            ( String.sub pair 0 i,
+              String.sub pair (i + 1) (String.length pair - i - 1) )
+      | None -> None)
+
+let skipped_text pairs =
+  String.concat ","
+    (List.map (fun (name, version) -> name ^ "=" ^ version) pairs)
+
 (* A kind's entries as tiles, while it has any, under its heading when
    [headed]: where there are others. *)
 module Shelf = struct
@@ -565,9 +641,59 @@ let keep_flag set answer =
   | Ok () -> ()
   | Error e -> tell (Setting.error_to_string e)
 
+let keep_text = keep_flag
+
+(* air/OS among the updates skipped, by a name no package has. *)
+let system_name = "air/OS"
+
 (* The section the sidebar has selected, as tiles: apps,
    then command-line tools, and for updates the rest, with Update all. *)
-let section_page m ~section ~libraries ~on_open ~on_system =
+let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
+  let skipped_now () = skipped_of (R.get (fst skipped)) in
+  (* What an update would bring: a package's version, or air/OS's
+     release. *)
+  let is_skipped name version =
+    List.exists
+      (fun (n, v) -> String.equal n name && String.equal v version)
+      (skipped_now ())
+  in
+  (* Kept only for what is still offered: a newer one is ticked again. *)
+  let set_skipped name version yes =
+    let offered (n, v) =
+      (String.equal n system_name
+      &&
+      match System_page.newer m.system with
+      | Some r -> String.equal v r.title
+      | None -> false)
+      || List.exists
+           (fun (e : C.entry) ->
+             String.equal e.package.name n && String.equal e.package.version v)
+           (updatable (R.get m.entries))
+    in
+    let others =
+      List.filter
+        (fun (n, v) -> offered (n, v) && not (String.equal n name))
+        (skipped_now ())
+    in
+    keep_text (snd skipped)
+      (skipped_text (if yes then others else (name, version) :: others))
+  in
+  let is_chosen (e : C.entry) =
+    not (is_skipped e.package.name e.package.version)
+  in
+  let on_choose (e : C.entry) yes =
+    set_skipped e.package.name e.package.version yes
+  in
+  let system_chosen () =
+    match System_page.newer m.system with
+    | Some r -> not (is_skipped system_name r.title)
+    | None -> false
+  in
+  let choose_system yes =
+    Option.iter
+      (fun (r : System_update.release) -> set_skipped system_name r.title yes)
+      (System_page.newer m.system)
+  in
   let all =
     R.create_memo (fun () ->
         shown_in (R.get section) ~libraries:(R.get libraries) (R.get m.entries))
@@ -585,6 +711,15 @@ let section_page m ~section ~libraries ~on_open ~on_system =
     several [ apps; tools; others ] || system_waits () || system_installed ()
   in
   let names () = List.map (fun (e : C.entry) -> e.package.name) (R.get all) in
+  let chosen () =
+    List.map
+      (fun (e : C.entry) -> e.package.name)
+      (List.filter is_chosen (R.get all))
+  in
+  let system_ticked () = system_chosen () && System_page.is_idle m.system in
+  let chosen_count () =
+    List.length (chosen ()) + if system_ticked () then 1 else 0
+  in
   let waiting () =
     List.length (R.get all)
     + match System_page.newer m.system with Some _ -> 1 | None -> 0
@@ -616,8 +751,12 @@ let section_page m ~section ~libraries ~on_open ~on_system =
         | Idle, Not_yet, _ -> "Not checked yet")
       </Heading>
       <Label>
-        (if system () then "Your apps, tools and libraries, and air/OS itself"
-         else "Your apps, tools and libraries")
+        (match (waiting (), chosen_count ()) with
+        | n, c when n > 0 && c < n ->
+            Printf.sprintf "%d of %d chosen to update" c n
+        | _ when system () ->
+            "Your apps, tools and libraries, and air/OS itself"
+        | _ -> "Your apps, tools and libraries")
       </Label>
     </Column>
   in
@@ -627,12 +766,19 @@ let section_page m ~section ~libraries ~on_open ~on_system =
         enabled=(not (looking ())) on_click=(fun () -> look_for_updates m)>
         "Look for updates"
       </Button>
-      <Show when_=(not (List.is_empty (R.get all)))>
+      <Show when_=(waiting () > 0)>
         (fun () ->
           <Button
-            enabled=(not (busy ()))
-            on_click=(fun () -> request m Update (names ()))>
-            "Update all"
+            enabled=((not (busy ())) && chosen_count () > 0)
+            on_click=(fun () ->
+                       (match chosen () with
+                       | [] -> ()
+                       | names -> request m Update names);
+                       if system_ticked () then
+                         Option.iter
+                           (System_page.install m.system)
+                           (System_page.newer m.system))>
+            "Update"
           </Button>)
       </Show>
     </Row>
@@ -663,26 +809,68 @@ let section_page m ~section ~libraries ~on_open ~on_system =
         <Column>
           <Heading>"System"</Heading>
           <For layout=(Grid 18.) key=Fun.id each=[ "air/OS" ]>
-            (fun _ -> <System_page.Card model=m.system on_open=on_system />)
+            (fun _ ->
+              if updates () then
+                <System_page.Choice_card
+                  model=m.system
+                  chosen=(system_chosen ())
+                  on_choose=choose_system
+                  on_open=on_system />
+              else <System_page.Card model=m.system on_open=on_system />)
           </For>
         </Column>)
     </Show>
-    <Shelf model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
-    />
-    <Shelf
-      model=m
-      title="Command-line tools"
-      headed=(headed ())
-      entries=(R.get tools)
-      on_open
-    />
-    <Shelf
-      model=m
-      title="Other packages"
-      headed=(headed ())
-      entries=(R.get others)
-      on_open
-    />
+    <Show when_=(updates ())>
+      (fun () ->
+        <Column>
+          <Update_shelf
+            model=m
+            title="Apps"
+            entries=(R.get apps)
+            is_chosen
+            on_choose
+            on_open
+          />
+          <Update_shelf
+            model=m
+            title="Command-line tools"
+            entries=(R.get tools)
+            is_chosen
+            on_choose
+            on_open
+          />
+          <Update_shelf
+            model=m
+            title="Other packages"
+            entries=(R.get others)
+            is_chosen
+            on_choose
+            on_open
+          />
+        </Column>)
+    </Show>
+    <Show when_=(not (updates ()))>
+      (fun () ->
+        <Column>
+          <Shelf
+            model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
+          />
+          <Shelf
+            model=m
+            title="Command-line tools"
+            headed=(headed ())
+            entries=(R.get tools)
+            on_open
+          />
+          <Shelf
+            model=m
+            title="Other packages"
+            headed=(headed ())
+            entries=(R.get others)
+            on_open
+          />
+        </Column>)
+    </Show>
   </Scroll>
 
 (* Every package, libraries too, that the search field finds. *)
@@ -1146,6 +1334,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
     }
   in
   let libraries = computer.flag "show libraries" ~default:false in
+  let skipped = computer.text "skipped updates" ~default:"" in
   let place, set_place = R.create_signal (Section Discover) in
   (* A package's page keeps the section it was opened from selected, as
      Games' keeps a game's console. *)
@@ -1336,8 +1525,8 @@ let make (computer : Computer.t) ~repositories ~entries () =
     ]
   in
   let sections =
-    section_page m ~section ~libraries:(fst libraries) ~on_open:show_package
-      ~on_system:(fun () -> go System)
+    section_page m ~section ~libraries:(fst libraries) ~skipped
+      ~on_open:show_package ~on_system:(fun () -> go System)
   in
   let results = results_page m ~query ~on_open:show_package in
   let package = package_page m ~opened in

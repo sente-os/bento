@@ -275,6 +275,21 @@ module Card = struct
     </Tile>
 end
 
+(* On Updates, among what can be chosen to update. *)
+module Choice_card = struct
+  let make ~model ~chosen ~on_choose ~on_open () =
+    let m = R.get model in
+    <Tile icon on_click=on_open>
+      <Tile.Name>"air/OS"</Tile.Name>
+      <Tile.Text>(when_made (name m))</Tile.Text>
+      <Row>
+        <Tile.Text>(standing m)</Tile.Text>
+        <Checkbox enabled=(is_idle m) checked=(R.get chosen) on_toggle=on_choose
+        />
+      </Row>
+    </Tile>
+end
+
 (* What can be done to the system as it stands. *)
 let actions m =
   let is c =

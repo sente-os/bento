@@ -61,6 +61,11 @@ type t = {
     default:bool ->
     bool Guitype.Reactive.accessor
     * (bool -> (unit, Guitype.Setting.error) result);
+  text :
+    string ->
+    default:string ->
+    string Guitype.Reactive.accessor
+    * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
 }
 
