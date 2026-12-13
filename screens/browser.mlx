@@ -1566,8 +1566,8 @@ let make (computer : Computer.t) ~repositories ~entries () =
   in
   (* A window is no wider than its toolbar, as Settings': this room, which
      grows so far and no further, keeps a page's parts from drifting apart
-     on a wide screen, at four cards abreast. *)
-  let room = <Frame width=(At_most 60.)><Glue /></Frame> in
+     on a wide screen, at three cards abreast. *)
+  let room = <Frame width=(At_most 41.)><Glue /></Frame> in
   let toolbar =
     <Navigator>
       <Navigator.Back enabled=(has behind ()) on_click=back />
