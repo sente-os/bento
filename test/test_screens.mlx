@@ -34,6 +34,7 @@ type computer = {
   mutable done_ : string list;  (** What was done, newest first. *)
   mutable skipped : string;  (** As the setting keeps it. *)
   mutable fraction : float option;  (** Of air/OS's update. *)
+  mutable add_fails : string option;  (** Package Kit's word for it. *)
 }
 
 let verb : P.change -> string = function
@@ -64,6 +65,7 @@ let computer () =
     done_ = [];
     skipped = "";
     fraction = Some 0.5;
+    add_fails = None;
   }
 
 let note c what = c.done_ <- what :: c.done_
@@ -117,7 +119,11 @@ let screens c ~wait : Bento_screens.Computer.t =
         change = change c;
         save = save c;
         refresh = (fun _name -> Ok ());
-        add_repository = (fun url -> Ok url);
+        add_repository =
+          (fun url ->
+            match c.add_fails with
+            | Some why -> Error (`Package_kit why)
+            | None -> Ok url);
         remove_repository = (fun _name -> Ok ());
       };
     system =
@@ -521,6 +527,25 @@ let updates_newer =
     ~with_:(with_updates ~skipped:"wifi=1-1") (fun t _c ->
       updates_shown t;
       shows t "Command-line tools (2 of 2)")
+
+let adding t address =
+  Headless.press t "Repositories…";
+  Headless.settle t;
+  Headless.edit t ~label:"New repository:" address;
+  Headless.press t "Add";
+  Headless.settle t
+
+let repository_bare =
+  test "an address without its scheme is told so" (fun t _c ->
+      adding t "pkg.getsente.io";
+      shows t "“pkg.getsente.io” is not a repository's address")
+
+let repository_none =
+  test "an address that leads to no repository is told so"
+    ~with_:(fun c -> c.add_fails <- Some "adding x: Invalid Argument")
+    (fun t _c ->
+      adding t "https://pkg.getsente.io";
+      shows t "There is no repository at https://pkg.getsente.io.")
 
 let no_network =
   test "no network is told of"
@@ -1018,6 +1043,8 @@ let () =
           remix_unticked;
           remix_still;
           update_between_files;
+          repository_bare;
+          repository_none;
           updates_all;
           updates_unticked;
           updates_skipped;

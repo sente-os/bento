@@ -1191,20 +1191,43 @@ let repositories_window m ~close =
     repository_work m ~doing ~on_failure:tell (fun () -> Eio.Cancel.protect f)
   in
   let adding, set_adding = R.create_signal "" in
+  (* Package Kit says no more than "Invalid Argument" of an address that
+     leads to no repository. *)
+  let added url =
+    Result.map_error
+      (fun (`Package_kit message as e) ->
+        if String.ends_with ~suffix:"Invalid Argument" message then
+          Printf.sprintf
+            "There is no repository at %s. Its address leads to its folder, as \
+             https://pkg.getsente.io/airos/arm64."
+            url
+        else Package_kit.error_to_string e)
+      (m.computer.add_repository url)
+  in
   let add () =
     let url = String.trim (R.get adding) in
-    work "Adding the repository…" (fun () ->
-        let* (_name : string) = said (m.computer.add_repository url) in
-        Ok (R.set set_adding ""))
+    if
+      not
+        (List.exists
+           (fun scheme -> String.starts_with ~prefix:scheme url)
+           [ "https://"; "http://"; "file://" ])
+    then
+      App.fork (fun () ->
+          tell
+            (Printf.sprintf
+               "“%s” is not a repository's address: one begins with https://, \
+                as https://pkg.getsente.io/airos/arm64."
+               url))
+    else
+      work "Adding the repository…" (fun () ->
+          let* (_name : string) = added url in
+          Ok (R.set set_adding ""))
   in
   let use (r : C.repository) enabled =
     if enabled then
       work
         ("Enabling " ^ r.name ^ "…")
-        (fun () ->
-          Result.map
-            (fun (_name : string) -> ())
-            (said (m.computer.add_repository r.url)))
+        (fun () -> Result.map (fun (_name : string) -> ()) (added r.url))
     else
       work
         ("Disabling " ^ r.name ^ "…")
@@ -1272,14 +1295,11 @@ let repositories_window m ~close =
         "Add"
       </Button>
     </Row>
-    <Show when_=(working ())>
-      (fun () ->
-        <Label>
-          (match R.get m.repository_status with
-          | Idle -> ""
-          | Working text -> text)
-        </Label>)
-    </Show>
+    (* Always there, empty when nothing is being done, so that the window
+       does not grow and shrink with it. *)
+    <Label>
+      (match R.get m.repository_status with Idle -> "" | Working text -> text)
+    </Label>
   </Window>
 
 let same_place a b =
