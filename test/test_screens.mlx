@@ -457,6 +457,7 @@ let update_paused =
       newer ~paused:true c;
       Eio.Promise.resolve stop ();
       shows t {|button "Resume"|};
+      shows t "progress";
       c.install <-
         (fun () ->
           at Restart_needed c;

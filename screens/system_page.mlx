@@ -31,6 +31,9 @@ type t = {
   set_work : work R.setter;
   problem : string R.accessor;  (** Why the last of it failed, or [""]. *)
   set_problem : string R.setter;
+  got : float option R.accessor;
+      (** How far its download got, while it runs and once it is paused. *)
+  set_got : float option R.setter;
   one_at_a_time : Eio.Mutex.t;  (** Shared with changes of packages. *)
   wait : unit -> unit;  (** Between looks at how far the work has got. *)
 }
@@ -42,6 +45,7 @@ let make (computer : Computer.system) ~one_at_a_time ~wait =
   let look, set_look = R.create_signal Not_yet in
   let work, set_work = R.create_signal Idle in
   let problem, set_problem = R.create_signal "" in
+  let got, set_got = R.create_signal None in
   let m =
     {
       computer;
@@ -53,6 +57,8 @@ let make (computer : Computer.system) ~one_at_a_time ~wait =
       set_work;
       problem;
       set_problem;
+      got;
+      set_got;
       one_at_a_time;
       wait;
     }
@@ -131,17 +137,13 @@ let in_turn m first work =
         result)
 
 (* Between files the engine knows no fraction: the bar keeps the last,
-   rather than going and coming back with each file. *)
+   rather than going and coming back with each file, and keeps it once
+   paused. *)
 let rec follow m =
   m.wait ();
   let now : S.progress = m.computer.progress () in
-  let now =
-    match (now.fraction, R.get m.work) with
-    | None, Installing { fraction = Some _ as last; _ } ->
-        { now with fraction = last }
-    | (None | Some _), (Idle | Installing _ | Changing _) -> now
-  in
-  R.set m.set_work (Installing now);
+  Option.iter (fun f -> R.set m.set_got (Some f)) now.fraction;
+  R.set m.set_work (Installing { now with fraction = R.get m.got });
   follow m
 
 let install m (r : S.release) =
@@ -157,6 +159,7 @@ let install m (r : S.release) =
         Eio.Fiber.first (fun () -> m.computer.install r.id) (fun () -> follow m)
       with
       | Ok () ->
+          R.set m.set_got None;
           R.set m.set_look (Newest { notes = r.notes });
           Ok ()
       | Error `Cancelled -> Ok ()
@@ -443,13 +446,9 @@ let page m =
       <Show
         when_=(match R.get m.work with
               | Installing _ -> true
-              | Idle | Changing _ -> false)>
-        (fun () ->
-          <Progress
-            value=(match R.get m.work with
-                  | Installing { fraction = Some fraction; _ } -> fraction
-                  | Installing { fraction = None; _ } | Idle | Changing _ -> 0.)
-          />)
+              | Idle -> paused m && Option.is_some (R.get m.got)
+              | Changing _ -> false)>
+        (fun () -> <Progress value=(Option.value (R.get m.got) ~default:0.) />)
       </Show>
       <Show when_=(not (String.equal (R.get m.problem) ""))>
         (fun () -> <Paragraph>(R.get m.problem)</Paragraph>)
