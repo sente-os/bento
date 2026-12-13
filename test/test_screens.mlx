@@ -580,7 +580,7 @@ let remix_shown =
           "you do not have the repository elsewhere";
           "Already done (2)";
           "Not possible (3)";
-          "2 of 2 changes chosen";
+          "2 changes to make";
           "stays, as the system needs it";
         ];
       hides t "Undo remix";
@@ -799,27 +799,20 @@ let remix_unticked =
       Alcotest.(check (list string)) "installs" [ "zip" ] (installs (saved t c)))
 
 let remix_card =
-  test "applied and undone from its card" ~with_:with_offer (fun t c ->
+  test "its card says what is left, and applies nothing" ~with_:with_offer
+    (fun t c ->
       opens t remix;
       Headless.select t "Remixes";
       Headless.settle t;
-      Headless.press t "Apply Ada's";
-      Headless.settle t;
-      did t c [];
-      Headless.press t "Apply";
+      shows t "2 changes to make";
+      hides t "Apply Ada's";
+      opens t remix;
+      shows t {|label "2 changes to make"|};
+      Headless.press t "Apply remix";
       did t c [ "install zip"; "save nano"; "uninstall nano" ];
-      Headless.press t "Undo Ada's";
+      Headless.select t "Remixes";
       Headless.settle t;
-      Headless.press t "Undo";
-      did t c
-        [
-          "install zip";
-          "save nano";
-          "uninstall nano";
-          "install nano";
-          "save zip";
-          "uninstall zip";
-        ])
+      shows t "Nothing left to change")
 
 (* Zip installed, Mine uninstalled. *)
 let first_made t c =

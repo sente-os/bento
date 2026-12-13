@@ -785,50 +785,55 @@ let package_page m ~opened =
       (field title)
     </Banner>
     <Column margin=Window_spacing>
-      (* As Games' Play: what can be done first, then how it is going. *)
-      <Show when_=(doable ())>
-        (fun () ->
-          <Row>
-            <Show when_=(openable ())>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> Option.iter open_app (R.get entry))>
-                  "Open"
-                </Button>)
-            </Show>
-            <Show when_=(not (installed ()))>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> request m Install [ name () ])>
-                  "Install"
-                </Button>)
-            </Show>
-            <Show when_=(updatable ())>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> request m Update [ name () ])>
-                  "Update"
-                </Button>)
-            </Show>
-            <Show when_=(removable ())>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> request m Uninstall [ name () ])>
-                  "Uninstall"
-                </Button>)
-            </Show>
-            <Label>
-              (match task () with
-              | Some { change; stage } -> stage_text change stage
-              | None -> "")
-            </Label>
-            <Glue />
-          </Row>)
-      </Show>
+      (* As every section's head: what it is at the left, and what can be
+         done with it at the right, then how that is going. *)
+      <Row>
+        <Label>(summary ())</Label>
+        <Glue />
+        <Label>
+          (match task () with
+          | Some { change; stage } -> stage_text change stage
+          | None -> "")
+        </Label>
+        <Show when_=(doable ())>
+          (fun () ->
+            <Row>
+              <Show when_=(openable ())>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> Option.iter open_app (R.get entry))>
+                    "Open"
+                  </Button>)
+              </Show>
+              <Show when_=(not (installed ()))>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> request m Install [ name () ])>
+                    "Install"
+                  </Button>)
+              </Show>
+              <Show when_=(updatable ())>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> request m Update [ name () ])>
+                    "Update"
+                  </Button>)
+              </Show>
+              <Show when_=(removable ())>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> request m Uninstall [ name () ])>
+                    "Uninstall"
+                  </Button>)
+              </Show>
+            </Row>)
+        </Show>
+      </Row>
+      <Separator />
       <Show when_=(downloading ())>
         (fun () ->
           <Progress
@@ -851,7 +856,6 @@ let package_page m ~opened =
       (* The description beside the details, as Games' game page. *)
       <Row>
         <Column>
-          <Paragraph>(summary ())</Paragraph>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
           <Label>
             (field (fun e ->
@@ -880,8 +884,8 @@ let package_page m ~opened =
             (field (fun e ->
                  match e.source with
                  | Repository r -> r
-                 | Local -> "None"
-                 | Saved -> "None: a copy was kept"))
+                 | Local -> "Not offered"
+                 | Saved -> "Not offered; a copy is kept"))
           </Details.Item>
         </Details>
       </Row>

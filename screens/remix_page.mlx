@@ -292,45 +292,19 @@ let count n what =
 
 let capitalized parts = String.capitalize_ascii (String.concat ", " parts)
 
-(* What a card's button does: what the remix would, or that undone. *)
-let card_change t r =
-  if can_undo t r then Some `Undo
+(* What is left for it to do here, the same on its card as on its page. *)
+let left t r =
+  if is_working t r then "Changing your system"
   else
-    match chosen t r (installs r @ uninstalls r) with
-    | [] -> None
-    | _ :: _ -> Some `Apply
-
-(* Asked first, as a card does not show what would change. *)
-let ask_and_change t (r : Remix.t) what =
-  let word, install, uninstall, change =
-    match what with
-    | `Apply ->
-        let n of_ = List.length (chosen t r (of_ r)) in
-        ("Apply", n installs, n uninstalls, apply)
-    | `Undo ->
-        let installed, uninstalled =
-          match changed t r with
-          | Ok c -> (List.length c.installed, List.length c.uninstalled)
-          | Error _ -> (0, 0)
-        in
-        ("Undo", uninstalled, installed, undo)
-  in
-  let text =
-    Printf.sprintf "%s “%s”?\n\nPackages it would %s." word r.name
-      (String.concat ", "
-         (count install "install:" @ count uninstall "uninstall:"))
-  in
-  App.fork (fun () ->
-      if Dialog.alert ~text ~buttons:[ ("Cancel", false); (word, true) ] () then
-        change t r)
+    match
+      List.length (List.filter (is_to_do t) (installs r @ uninstalls r))
+    with
+    | 0 -> "Nothing left to change"
+    | 1 -> "1 change to make"
+    | n -> Printf.sprintf "%d changes to make" n
 
 let said (r : Remix.t) =
   match r.author with "" -> r.description | author -> "By " ^ author
-
-let does (r : Remix.t) =
-  capitalized
-    (count (List.length r.uninstall) "uninstalls"
-    @ count (List.length r.install) "installs")
 
 (* Every remix, as a tile. *)
 let list_page t ~can_make ~on_open ~on_choose ~on_make =
@@ -360,37 +334,11 @@ let list_page t ~can_make ~on_open ~on_choose ~on_make =
         <Tile
           icon=(icon_of t (remix ())) on_click=(fun () -> on_open (remix ()).id)>
           <Tile.Name>(remix ()).name</Tile.Name>
-          <Tile.Text>
-            (if String.equal (said (remix ())) "" then does (remix ())
-             else said (remix ()))
-          </Tile.Text>
-          <Row>
-            <Tile.Text>
-              (if String.equal (said (remix ())) "" then "" else does (remix ()))
-            </Tile.Text>
-            <Show
-              when_=(Option.is_some (card_change t (remix ()))
-                    || is_working t (remix ()))>
-              (fun () ->
-                <Icon_button
-                  sign=(match card_change t (remix ()) with
-                       | Some `Undo -> Icon_button.Uninstall
-                       | Some `Apply | None -> Install)
-                  progress=(if is_working t (remix ()) then
-                              Icon_button.Turning (t.packages.turn ())
-                            else Ready)
-                  tip=((match card_change t (remix ()) with
-                         | Some `Undo -> "Undo "
-                         | Some `Apply | None -> "Apply ")
-                      ^ (remix ()).name)
-                  on_click=(fun () ->
-                             if Option.is_none (R.get t.working) then
-                               Option.iter
-                                 (ask_and_change t (remix ()))
-                                 (card_change t (remix ())))
-                />)
-            </Show>
-          </Row>
+          (* Applied on its page alone, where what it changes is seen. *)
+          <Show when_=(not (String.equal (said (remix ())) ""))>
+            (fun () -> <Tile.Text>(said (remix ()))</Tile.Text>)
+          </Show>
+          <Tile.Text>(left t (remix ()))</Tile.Text>
         </Tile>)
     </For>
   </Scroll>
@@ -574,27 +522,18 @@ let page t ~opened =
         ("unsupported", not (List.is_empty (unsupported ())));
       ]
   in
+  (* As its card says, but for what is left out. *)
   let line () =
-    if working () then "Changing your system"
-    else
-      field (fun r ->
-          match List.length (List.filter (is_to_do t) (every r)) with
-          | 0 -> "Nothing left to change"
-          | n ->
-              Printf.sprintf "%d of %d changes chosen"
-                (List.length (chosen t r (every r)))
-                n)
+    field (fun r ->
+        let to_do = List.length (List.filter (is_to_do t) (every r)) in
+        let chosen = List.length (chosen t r (every r)) in
+        if working () || chosen = to_do then left t r
+        else Printf.sprintf "%d of %d changes chosen" chosen to_do)
   in
-  (* As a package's page: what it is for under its name, alone, as Edit,
-     Share and Delete are seldom wanted, and in the Remix menu. *)
+  (* As every section's, at the right of its name: what the page is for
+     last; Edit, Share and Delete, seldom wanted, in the Remix menu. *)
   let actions =
     <Row>
-      <Button
-        enabled=(idle ()
-                && is (fun r -> not (List.is_empty (chosen t r (every r)))))
-        on_click=(fun () -> Option.iter (apply t) (R.get remix))>
-        "Apply remix"
-      </Button>
       <Show when_=(is (can_undo t))>
         (fun () ->
           <Button
@@ -603,13 +542,13 @@ let page t ~opened =
             "Undo remix"
           </Button>)
       </Show>
-      <Glue />
+      <Button
+        enabled=(idle ()
+                && is (fun r -> not (List.is_empty (chosen t r (every r)))))
+        on_click=(fun () -> Option.iter (apply t) (R.get remix))>
+        "Apply remix"
+      </Button>
     </Row>
-  in
-  let text =
-    <Column spacing=No_spacing>
-      <Heading>(field (fun r -> r.name))</Heading> <Label>(line ())</Label>
-    </Column>
   in
   <Scroll document=false border=false>
     <Show when_=(Option.is_some (preview ()))>
@@ -619,14 +558,10 @@ let page t ~opened =
           (field (fun r -> r.name))
         </Banner>)
     </Show>
-    <Column>
-      (Header.make
-         ~icon:(fun () ->
-           Option.fold ~none:icon ~some:(icon_of t) (R.get remix))
-         ~text ())
-      actions
-      <Separator />
-    </Column>
+    (Header.section
+       ~icon:(fun () -> Option.fold ~none:icon ~some:(icon_of t) (R.get remix))
+       ~name:(fun () -> field (fun r -> r.name))
+       ~line ~actions)
     <For key=Fun.id each=(parts ())>
       (fun part ->
         match R.get part with
