@@ -93,6 +93,8 @@ type settings = {
 }
 
 val settings : unit -> settings
+(** Off air/OS, none are kept: the engine's defaults, without a daily check. *)
+
 val set_settings : settings -> (unit, [> error ]) result
 
 val boot_check : unit -> (unit, [> error ]) result

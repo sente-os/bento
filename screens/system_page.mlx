@@ -31,6 +31,9 @@ type t = {
   set_work : work R.setter;
   problem : string R.accessor;  (** Why the last of it failed, or [""]. *)
   set_problem : string R.setter;
+  got : float option R.accessor;
+      (** How far its download got, while it runs and once it is paused. *)
+  set_got : float option R.setter;
   one_at_a_time : Eio.Mutex.t;  (** Shared with changes of packages. *)
   wait : unit -> unit;  (** Between looks at how far the work has got. *)
 }
@@ -42,6 +45,7 @@ let make (computer : Computer.system) ~one_at_a_time ~wait =
   let look, set_look = R.create_signal Not_yet in
   let work, set_work = R.create_signal Idle in
   let problem, set_problem = R.create_signal "" in
+  let got, set_got = R.create_signal None in
   let m =
     {
       computer;
@@ -53,6 +57,8 @@ let make (computer : Computer.system) ~one_at_a_time ~wait =
       set_work;
       problem;
       set_problem;
+      got;
+      set_got;
       one_at_a_time;
       wait;
     }
@@ -130,9 +136,14 @@ let in_turn m first work =
         (fun e -> R.set m.set_problem (S.error_to_string e))
         result)
 
+(* Between files the engine knows no fraction: the bar keeps the last,
+   rather than going and coming back with each file, and keeps it once
+   paused. *)
 let rec follow m =
   m.wait ();
-  R.set m.set_work (Installing (m.computer.progress ()));
+  let now : S.progress = m.computer.progress () in
+  Option.iter (fun f -> R.set m.set_got (Some f)) now.fraction;
+  R.set m.set_work (Installing { now with fraction = R.get m.got });
   follow m
 
 let install m (r : S.release) =
@@ -148,12 +159,47 @@ let install m (r : S.release) =
         Eio.Fiber.first (fun () -> m.computer.install r.id) (fun () -> follow m)
       with
       | Ok () ->
+          R.set m.set_got None;
           R.set m.set_look (Newest { notes = r.notes });
           Ok ()
       | Error `Cancelled -> Ok ()
       | Error (`System_update _ as e) -> Error e)
 
 let restart m = in_turn m (Changing "Restarting…") m.computer.restart
+
+(* Asked of a change of packages while air/OS waits: why it cannot be
+   made, and the way on, from a fiber of its own as an alert is. *)
+let warn_unsettled m =
+  let text what = what ^ " Packages can be changed once it has." in
+  match condition m with
+  | Some V.Restart_needed ->
+      if
+        Dialog.alert ~kind:Warning
+          ~text:(text "air/OS's update starts when you restart.")
+          ~buttons:[ ("Cancel", false); ("Restart", true) ]
+          ()
+      then restart m
+  | Some Did_not_start ->
+      Dialog.alert ~kind:Warning
+        ~text:(text "air/OS's update did not start: see what to do in Updates.")
+        ~buttons:[ ("OK", ()) ]
+        ()
+  | Some Cut_short ->
+      Dialog.alert ~kind:Warning
+        ~text:
+          (text
+             "Installing air/OS's update was cut short: see what to do in \
+              Updates.")
+        ~buttons:[ ("OK", ()) ]
+        ()
+  | Some Older ->
+      Dialog.alert ~kind:Warning
+        ~text:
+          (text
+             "An older version of air/OS runs: choose which to keep in Updates.")
+        ~buttons:[ ("OK", ()) ]
+        ()
+  | Some Current | None -> ()
 
 (* What takes a restart to do, and the restart. *)
 let then_restart m doing f =
@@ -271,6 +317,21 @@ module Card = struct
                          if is_idle m then Option.iter (install m) (newer m))
             />)
         </Show>
+      </Row>
+    </Tile>
+end
+
+(* On Updates, among what can be chosen to update. *)
+module Choice_card = struct
+  let make ~model ~chosen ~on_choose ~on_open () =
+    let m = R.get model in
+    <Tile icon on_click=on_open>
+      <Tile.Name>"air/OS"</Tile.Name>
+      <Tile.Text>(when_made (name m))</Tile.Text>
+      <Row>
+        <Tile.Text>(standing m)</Tile.Text>
+        <Checkbox enabled=(is_idle m) checked=(R.get chosen) on_toggle=on_choose
+        />
       </Row>
     </Tile>
 end
@@ -414,23 +475,21 @@ let page m =
     <Banner background=(Some Header.background) icon=(Some icon)>
       "air/OS"
     </Banner>
-    <Column margin=Window_spacing>
+    (* Its parts apart, and its text apart from its details, as a
+       package's page. *)
+    <Column margin=Window_spacing spacing=(Ems 1.)>
       (actions m)
       <Show
         when_=(match R.get m.work with
-              | Installing { fraction = Some _; _ } -> true
-              | Installing { fraction = None; _ } | Idle | Changing _ -> false)>
-        (fun () ->
-          <Progress
-            value=(match R.get m.work with
-                  | Installing { fraction = Some fraction; _ } -> fraction
-                  | Installing { fraction = None; _ } | Idle | Changing _ -> 0.)
-          />)
+              | Installing _ -> true
+              | Idle -> paused m && Option.is_some (R.get m.got)
+              | Changing _ -> false)>
+        (fun () -> <Progress value=(Option.value (R.get m.got) ~default:0.) />)
       </Show>
       <Show when_=(not (String.equal (R.get m.problem) ""))>
         (fun () -> <Paragraph>(R.get m.problem)</Paragraph>)
       </Show>
-      <Row>
+      <Row spacing=(Ems 2.5)>
         <Column>
           <Paragraph>(explanation m)</Paragraph>
           <Paragraph>

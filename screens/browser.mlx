@@ -179,9 +179,10 @@ let change_now ?(ask = false) ?(along = []) ?(agree = fun _plan -> Ok ()) m
     each (fun name ->
         R.update m.set_failures (Names.add name { attempted = change; why }))
   in
+  (* Told in an alert, with the way on, rather than as a failure. *)
   let unsettled () =
     let is = System_page.unsettled m.system in
-    if is then fail "air/OS has a change to finish first: see it in Updates.";
+    if is then App.fork (fun () -> System_page.warn_unsettled m.system);
     is
   in
   if unsettled () then false
@@ -407,6 +408,82 @@ module Card = struct
     </Tile>
 end
 
+(* An update as a tile to tick, as a remix's changes are: ticked, it is
+   among those Update updates. *)
+module Update_card = struct
+  let make ~model ~entry ~is_chosen ~on_choose ~on_open () =
+    let m = R.get model and e () = (R.get entry : C.entry) in
+    let busy () = Names.mem (e ()).package.name (R.get m.tasks) in
+    <Tile
+      icon=(icon_of m (e ())) on_click=(fun () -> on_open (e ()).package.name)>
+      <Tile.Name>(title (e ()))</Tile.Name>
+      <Tile.Text>(e ()).package.summary</Tile.Text>
+      <Row>
+        <Tile.Text>(card_status m (e ()))</Tile.Text>
+        <Checkbox
+          enabled=(not (busy ()))
+          checked=(R.get is_chosen (e ()))
+          on_toggle=(on_choose (e ()))
+        />
+      </Row>
+    </Tile>
+end
+
+(* A kind's updates under its heading, which ticks them all and says how
+   many are. *)
+module Update_shelf = struct
+  let make ~model ~title ~entries ~is_chosen ~on_choose ~on_open () =
+    let entries () = (R.get entries : C.entry list) in
+    let ticked () = List.filter (R.get is_chosen) (entries ()) in
+    <Show when_=(not (List.is_empty (entries ())))>
+      (fun () ->
+        <Column>
+          <Row>
+            <Checkbox
+              checked=(List.compare_lengths (ticked ()) (entries ()) = 0)
+              on_toggle=(fun yes ->
+                          List.iter (fun e -> on_choose e yes) (entries ()))
+            />
+            <Heading>
+              (Printf.sprintf "%s (%d of %d)" (R.get title)
+                 (List.length (ticked ()))
+                 (List.length (entries ())))
+            </Heading>
+            <Glue />
+          </Row>
+          <For
+            layout=(Grid 18.)
+            key=(fun (e : C.entry) -> e.package.name)
+            each=(entries ())>
+            (fun entry ->
+              <Update_card
+                model=(R.get model)
+                entry=(R.get entry)
+                is_chosen=(R.get is_chosen)
+                on_choose
+                on_open
+              />)
+          </For>
+        </Column>)
+    </Show>
+end
+
+(* An update left unticked, by its package and the version it would
+   bring, kept as "name=version" between commas. *)
+let skipped_of text =
+  String.split_on_char ',' text
+  |> List.filter_map (fun pair ->
+      match String.index_opt pair '=' with
+      | Some i ->
+          Some
+            ( String.sub pair 0 i,
+              String.sub pair (i + 1) (String.length pair - i - 1) )
+      | None -> None)
+
+let skipped_text pairs =
+  String.concat ","
+    (List.map (fun (name, version) -> name ^ "=" ^ version) pairs)
+
 (* A kind's entries as tiles, while it has any, under its heading when
    [headed]: where there are others. *)
 module Shelf = struct
@@ -457,7 +534,7 @@ let updatable entries =
    and command-line tools, as Bazaar shows apps: libraries and the like are
    installed with what needs them, and found by search. *)
 type section =
-  | Discover
+  | All
   | Installed
   | Updates
   | Remixes
@@ -466,7 +543,7 @@ type section =
 
 let same_section a b =
   match (a, b) with
-  | Discover, Discover
+  | All, All
   | Installed, Installed
   | Updates, Updates
   | Remixes, Remixes
@@ -474,7 +551,7 @@ let same_section a b =
       true
   | Category a, Category b ->
       String.equal (C.category_name a) (C.category_name b)
-  | (Discover | Installed | Updates | Remixes | Category _ | Tools), _ -> false
+  | (All | Installed | Updates | Remixes | Category _ | Tools), _ -> false
 
 let in_category category (e : C.entry) =
   match C.category_of e.package.name with
@@ -483,7 +560,7 @@ let in_category category (e : C.entry) =
 
 let of_section section entries =
   match section with
-  | Discover -> entries
+  | All -> entries
   | Installed -> installed_only entries
   | Updates -> updatable entries
   | Remixes -> []
@@ -502,7 +579,7 @@ let shown_in section ~libraries entries =
 (* The system's icons for each section, as Haiku draws those things; Games'
    own for games. *)
 let section_icon m : section -> Icon.source = function
-  | Discover -> Type "application/x-vnd.haiku-package"
+  | All -> Type "application/x-vnd.haiku-package"
   | Installed -> Type "application/x-vnd.Be-volume"
   | Updates -> Type "application/x-vnd.Haiku-SoftwareUpdater"
   | Remixes -> Type "application/x-vnd.Haiku-Appearance"
@@ -538,7 +615,12 @@ let sidebar m ~libraries =
   in
   let waiting =
     List.length (shown_in Updates ~libraries entries)
-    + match System_page.newer m.system with Some _ -> 1 | None -> 0
+    +
+    if
+      Option.is_some (System_page.newer m.system)
+      || System_page.unsettled m.system
+    then 1
+    else 0
   in
   let categories =
     List.filter_map
@@ -550,12 +632,13 @@ let sidebar m ~libraries =
   in
   [
     Sidebar.Heading "Bento";
-    entry Discover "Discover";
     counted Installed "Installed";
     entry Updates
       (if waiting = 0 then "Updates" else Printf.sprintf "Updates (%d)" waiting);
     entry Remixes "Remixes";
     Sidebar.Heading "Categories";
+    (* Every category at once, as HaikuDepot's "All categories". *)
+    counted All "All";
   ]
   @ categories
   @ [ counted Tools "Command-line tools" ]
@@ -565,9 +648,59 @@ let keep_flag set answer =
   | Ok () -> ()
   | Error e -> tell (Setting.error_to_string e)
 
+let keep_text = keep_flag
+
+(* air/OS among the updates skipped, by a name no package has. *)
+let system_name = "air/OS"
+
 (* The section the sidebar has selected, as tiles: apps,
    then command-line tools, and for updates the rest, with Update all. *)
-let section_page m ~section ~libraries ~on_open ~on_system =
+let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
+  let skipped_now () = skipped_of (R.get (fst skipped)) in
+  (* What an update would bring: a package's version, or air/OS's
+     release. *)
+  let is_skipped name version =
+    List.exists
+      (fun (n, v) -> String.equal n name && String.equal v version)
+      (skipped_now ())
+  in
+  (* Kept only for what is still offered: a newer one is ticked again. *)
+  let set_skipped name version yes =
+    let offered (n, v) =
+      (String.equal n system_name
+      &&
+      match System_page.newer m.system with
+      | Some r -> String.equal v r.title
+      | None -> false)
+      || List.exists
+           (fun (e : C.entry) ->
+             String.equal e.package.name n && String.equal e.package.version v)
+           (updatable (R.get m.entries))
+    in
+    let others =
+      List.filter
+        (fun (n, v) -> offered (n, v) && not (String.equal n name))
+        (skipped_now ())
+    in
+    keep_text (snd skipped)
+      (skipped_text (if yes then others else (name, version) :: others))
+  in
+  let is_chosen (e : C.entry) =
+    not (is_skipped e.package.name e.package.version)
+  in
+  let on_choose (e : C.entry) yes =
+    set_skipped e.package.name e.package.version yes
+  in
+  let system_chosen () =
+    match System_page.newer m.system with
+    | Some r -> not (is_skipped system_name r.title)
+    | None -> false
+  in
+  let choose_system yes =
+    Option.iter
+      (fun (r : System_update.release) -> set_skipped system_name r.title yes)
+      (System_page.newer m.system)
+  in
   let all =
     R.create_memo (fun () ->
         shown_in (R.get section) ~libraries:(R.get libraries) (R.get m.entries))
@@ -584,7 +717,38 @@ let section_page m ~section ~libraries ~on_open ~on_system =
   let headed () =
     several [ apps; tools; others ] || system_waits () || system_installed ()
   in
+  let everything () = same_section (R.get section) All in
+  (* All, by category in the sidebar's order: then the tools of none, and
+     what is of no kind or category. *)
+  let groups =
+    R.create_memo (fun () ->
+        let in_none (e : C.entry) =
+          Option.is_none (C.category_of e.package.name)
+        in
+        List.filter
+          (fun (_, entries) -> not (List.is_empty entries))
+          (List.map
+             (fun c ->
+               (C.category_name c, List.filter (in_category c) (R.get all)))
+             C.categories
+          @ [
+              ( "Command-line tools",
+                List.filter in_none (of_kind Tool (R.get all)) );
+              ( "Other",
+                List.filter in_none
+                  (of_kind App (R.get all) @ of_kind Other (R.get all)) );
+            ]))
+  in
   let names () = List.map (fun (e : C.entry) -> e.package.name) (R.get all) in
+  let chosen () =
+    List.map
+      (fun (e : C.entry) -> e.package.name)
+      (List.filter is_chosen (R.get all))
+  in
+  let system_ticked () = system_chosen () && System_page.is_idle m.system in
+  let chosen_count () =
+    List.length (chosen ()) + if system_ticked () then 1 else 0
+  in
   let waiting () =
     List.length (R.get all)
     + match System_page.newer m.system with Some _ -> 1 | None -> 0
@@ -616,8 +780,12 @@ let section_page m ~section ~libraries ~on_open ~on_system =
         | Idle, Not_yet, _ -> "Not checked yet")
       </Heading>
       <Label>
-        (if system () then "Your apps, tools and libraries, and air/OS itself"
-         else "Your apps, tools and libraries")
+        (match (waiting (), chosen_count ()) with
+        | n, c when n > 0 && c < n ->
+            Printf.sprintf "%d of %d chosen to update" c n
+        | _ when system () ->
+            "Your apps, tools and libraries, and air/OS itself"
+        | _ -> "Your apps, tools and libraries")
       </Label>
     </Column>
   in
@@ -627,12 +795,19 @@ let section_page m ~section ~libraries ~on_open ~on_system =
         enabled=(not (looking ())) on_click=(fun () -> look_for_updates m)>
         "Look for updates"
       </Button>
-      <Show when_=(not (List.is_empty (R.get all)))>
+      <Show when_=(waiting () > 0)>
         (fun () ->
           <Button
-            enabled=(not (busy ()))
-            on_click=(fun () -> request m Update (names ()))>
-            "Update all"
+            enabled=((not (busy ())) && chosen_count () > 0)
+            on_click=(fun () ->
+                       (match chosen () with
+                       | [] -> ()
+                       | names -> request m Update names);
+                       if system_ticked () then
+                         Option.iter
+                           (System_page.install m.system)
+                           (System_page.newer m.system))>
+            "Update"
           </Button>)
       </Show>
     </Row>
@@ -663,26 +838,81 @@ let section_page m ~section ~libraries ~on_open ~on_system =
         <Column>
           <Heading>"System"</Heading>
           <For layout=(Grid 18.) key=Fun.id each=[ "air/OS" ]>
-            (fun _ -> <System_page.Card model=m.system on_open=on_system />)
+            (fun _ ->
+              if updates () then
+                <System_page.Choice_card
+                  model=m.system
+                  chosen=(system_chosen ())
+                  on_choose=choose_system
+                  on_open=on_system />
+              else <System_page.Card model=m.system on_open=on_system />)
           </For>
         </Column>)
     </Show>
-    <Shelf model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
-    />
-    <Shelf
-      model=m
-      title="Command-line tools"
-      headed=(headed ())
-      entries=(R.get tools)
-      on_open
-    />
-    <Shelf
-      model=m
-      title="Other packages"
-      headed=(headed ())
-      entries=(R.get others)
-      on_open
-    />
+    <Show when_=(updates ())>
+      (fun () ->
+        <Column>
+          <Update_shelf
+            model=m
+            title="Apps"
+            entries=(R.get apps)
+            is_chosen
+            on_choose
+            on_open
+          />
+          <Update_shelf
+            model=m
+            title="Command-line tools"
+            entries=(R.get tools)
+            is_chosen
+            on_choose
+            on_open
+          />
+          <Update_shelf
+            model=m
+            title="Other packages"
+            entries=(R.get others)
+            is_chosen
+            on_choose
+            on_open
+          />
+        </Column>)
+    </Show>
+    <Show when_=(everything ())>
+      (fun () ->
+        <For key=fst each=(R.get groups)>
+          (fun group ->
+            <Shelf
+              model=m
+              title=(fst (R.get group))
+              headed=true
+              entries=(snd (R.get group))
+              on_open
+            />)
+        </For>)
+    </Show>
+    <Show when_=(not (updates () || everything ()))>
+      (fun () ->
+        <Column>
+          <Shelf
+            model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
+          />
+          <Shelf
+            model=m
+            title="Command-line tools"
+            headed=(headed ())
+            entries=(R.get tools)
+            on_open
+          />
+          <Shelf
+            model=m
+            title="Other packages"
+            headed=(headed ())
+            entries=(R.get others)
+            on_open
+          />
+        </Column>)
+    </Show>
   </Scroll>
 
 (* Every package, libraries too, that the search field finds. *)
@@ -767,6 +997,7 @@ let package_page m ~opened =
   in
   let summary () = field (fun e -> e.package.summary) in
   let openable () = Option.fold ~none:false ~some:can_open (R.get entry) in
+
   let removable () = installed () && Decision.can_uninstall (name ()) in
   (* One with nothing to do, as Bento's own, leaves no room for it. *)
   let doable () =
@@ -784,51 +1015,56 @@ let package_page m ~opened =
       icon=(Some (icon ()))>
       (field title)
     </Banner>
-    <Column margin=Window_spacing>
-      (* As Games' Play: what can be done first, then how it is going. *)
-      <Show when_=(doable ())>
-        (fun () ->
-          <Row>
-            <Show when_=(openable ())>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> Option.iter open_app (R.get entry))>
-                  "Open"
-                </Button>)
-            </Show>
-            <Show when_=(not (installed ()))>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> request m Install [ name () ])>
-                  "Install"
-                </Button>)
-            </Show>
-            <Show when_=(updatable ())>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> request m Update [ name () ])>
-                  "Update"
-                </Button>)
-            </Show>
-            <Show when_=(removable ())>
-              (fun () ->
-                <Button
-                  enabled=(Option.is_none (task ()))
-                  on_click=(fun () -> request m Uninstall [ name () ])>
-                  "Uninstall"
-                </Button>)
-            </Show>
-            <Label>
-              (match task () with
-              | Some { change; stage } -> stage_text change stage
-              | None -> "")
-            </Label>
-            <Glue />
-          </Row>)
-      </Show>
+    <Column margin=Window_spacing spacing=(Ems 1.)>
+      (* As every section's head: what it is at the left, and what can be
+         done with it at the right, then how that is going. *)
+      <Row>
+        <Label>(summary ())</Label>
+        <Glue />
+        <Label>
+          (match task () with
+          | Some { change; stage } -> stage_text change stage
+          | None -> "")
+        </Label>
+        <Show when_=(doable ())>
+          (fun () ->
+            <Row>
+              <Show when_=(openable ())>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> Option.iter open_app (R.get entry))>
+                    "Open"
+                  </Button>)
+              </Show>
+              <Show when_=(not (installed ()))>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> request m Install [ name () ])>
+                    "Install"
+                  </Button>)
+              </Show>
+              <Show when_=(updatable ())>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> request m Update [ name () ])>
+                    "Update"
+                  </Button>)
+              </Show>
+              <Show when_=(removable ())>
+                (fun () ->
+                  <Button
+                    enabled=(Option.is_none (task ()))
+                    on_click=(fun () -> request m Uninstall [ name () ])>
+                    "Uninstall"
+                  </Button>)
+              </Show>
+            </Row>)
+        </Show>
+      </Row>
+      <Separator />
       <Show when_=(downloading ())>
         (fun () ->
           <Progress
@@ -849,9 +1085,8 @@ let package_page m ~opened =
           </Paragraph>)
       </Show>
       (* The description beside the details, as Games' game page. *)
-      <Row>
+      <Row spacing=(Ems 2.5)>
         <Column>
-          <Paragraph>(summary ())</Paragraph>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
           <Label>
             (field (fun e ->
@@ -880,8 +1115,8 @@ let package_page m ~opened =
             (field (fun e ->
                  match e.source with
                  | Repository r -> r
-                 | Local -> "None"
-                 | Saved -> "None: a copy was kept"))
+                 | Local -> "Not offered"
+                 | Saved -> "Not offered; a copy is kept"))
           </Details.Item>
         </Details>
       </Row>
@@ -998,21 +1233,49 @@ let repositories_window m ~close =
   let work doing f =
     repository_work m ~doing ~on_failure:tell (fun () -> Eio.Cancel.protect f)
   in
+  (* The repository work is being done to: its card says what. *)
+  let acting, set_acting = R.create_signal "" in
   let adding, set_adding = R.create_signal "" in
+  (* Package Kit says no more than "Invalid Argument" of an address that
+     leads to no repository. *)
+  let added url =
+    Result.map_error
+      (fun (`Package_kit message as e) ->
+        if String.ends_with ~suffix:"Invalid Argument" message then
+          Printf.sprintf
+            "There is no repository at %s. Its address leads to its folder, as \
+             https://pkg.getsente.io/airos/arm64."
+            url
+        else Package_kit.error_to_string e)
+      (m.computer.add_repository url)
+  in
   let add () =
     let url = String.trim (R.get adding) in
-    work "Adding the repository…" (fun () ->
-        let* (_name : string) = said (m.computer.add_repository url) in
-        Ok (R.set set_adding ""))
+    if
+      not
+        (List.exists
+           (fun scheme -> String.starts_with ~prefix:scheme url)
+           [ "https://"; "http://"; "file://" ])
+    then
+      App.fork (fun () ->
+          tell
+            (Printf.sprintf
+               "“%s” is not a repository's address: one begins with https://, \
+                as https://pkg.getsente.io/airos/arm64."
+               url))
+    else begin
+      R.set set_acting "";
+      work "Adding the repository…" (fun () ->
+          let* (_name : string) = added url in
+          Ok (R.set set_adding ""))
+    end
   in
   let use (r : C.repository) enabled =
+    R.set set_acting r.url;
     if enabled then
       work
         ("Enabling " ^ r.name ^ "…")
-        (fun () ->
-          Result.map
-            (fun (_name : string) -> ())
-            (said (m.computer.add_repository r.url)))
+        (fun () -> Result.map (fun (_name : string) -> ()) (added r.url))
     else
       work
         ("Disabling " ^ r.name ^ "…")
@@ -1028,7 +1291,8 @@ let repositories_window m ~close =
         r.name
     in
     if Dialog.alert ~text ~buttons:[ ("Cancel", false); ("Delete", true) ] ()
-    then
+    then begin
+      R.set set_acting r.url;
       work
         ("Deleting " ^ r.name ^ "…")
         (fun () ->
@@ -1037,6 +1301,7 @@ let repositories_window m ~close =
             else Ok ()
           in
           keep (without r.url))
+    end
   in
   let tile repository =
     let r () = (R.get repository : C.repository) in
@@ -1045,7 +1310,11 @@ let repositories_window m ~close =
         <Column spacing=No_spacing>
           <Tile.Name>(r ()).name</Tile.Name>
           <Tile.Text>(r ()).url</Tile.Text>
-          <Tile.Text>(packages_text m (r ()))</Tile.Text>
+          <Tile.Text>
+            (match R.get m.repository_status with
+            | Working doing when String.equal (R.get acting) (r ()).url -> doing
+            | Working _ | Idle -> packages_text m (r ()))
+          </Tile.Text>
         </Column>
         (* Set again as each piece of work ends: one that failed leaves
            the box as the click made it. *)
@@ -1080,14 +1349,6 @@ let repositories_window m ~close =
         "Add"
       </Button>
     </Row>
-    <Show when_=(working ())>
-      (fun () ->
-        <Label>
-          (match R.get m.repository_status with
-          | Idle -> ""
-          | Working text -> text)
-        </Label>)
-    </Show>
   </Window>
 
 let same_place a b =
@@ -1142,10 +1403,11 @@ let make (computer : Computer.t) ~repositories ~entries () =
     }
   in
   let libraries = computer.flag "show libraries" ~default:false in
-  let place, set_place = R.create_signal (Section Discover) in
+  let skipped = computer.text "skipped updates" ~default:"" in
+  let place, set_place = R.create_signal (Section All) in
   (* A package's page keeps the section it was opened from selected, as
      Games' keeps a game's console. *)
-  let section, set_section = R.create_signal Discover in
+  let section, set_section = R.create_signal All in
   (* On Remixes' pages the search is for what they show, and ends with them. *)
   let remix_query, set_remix_query = R.create_signal "" in
   let move next =
@@ -1184,7 +1446,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
     | Results ->
         R.set set_query text;
         if not (searching ()) then back ()
-    | Section (Discover | Installed | Updates | Category _ | Tools)
+    | Section (All | Installed | Updates | Category _ | Tools)
     | Package _ | System ->
         R.set set_query text;
         if searching () then go Results
@@ -1222,10 +1484,9 @@ let make (computer : Computer.t) ~repositories ~entries () =
             shown_in s ~libraries:(R.get (fst libraries)) (R.get m.entries)
           with
           | [] ->
-              R.untrack (fun () ->
-                  leave (Section s) ~otherwise:(Section Discover))
+              R.untrack (fun () -> leave (Section s) ~otherwise:(Section All))
           | _ :: _ -> ())
-      | Section (Discover | Installed | Updates | Remixes | Tools)
+      | Section (All | Installed | Updates | Remixes | Tools)
       | Results | Package _ | System | Remix _ ->
           ());
   let show_package name = go (Package name) in
@@ -1296,20 +1557,31 @@ let make (computer : Computer.t) ~repositories ~entries () =
         text=(match R.get place with
              | Results -> R.get query
              | Section Remixes | Remix _ -> R.get remix_query
-             | Section (Discover | Installed | Updates | Category _ | Tools)
+             | Section (All | Installed | Updates | Category _ | Tools)
              | Package _ | System ->
                  "")
         on_change=on_search
       />
     </Frame>
   in
+  (* A window is no wider than its toolbar, as Settings': this room, which
+     grows so far and no further, keeps a page's parts from drifting apart
+     on a wide screen, at three cards abreast. *)
+  let room = <Frame width=(At_most 41.)><Glue /></Frame> in
   let toolbar =
     <Navigator>
       <Navigator.Back enabled=(has behind ()) on_click=back />
       <Navigator.Forward enabled=(has ahead ()) on_click=forward />
-      <Glue />
+      room
+      (* Remixes list no packages of their own. *)
       <Checkbox
-        checked=(R.get (fst libraries)) on_toggle=(keep_flag (snd libraries))>
+        enabled=(match R.get place with
+                | Section Remixes | Remix _ -> false
+                | Section (All | Installed | Updates | Category _ | Tools)
+                | Results | Package _ | System ->
+                    true)
+        checked=(R.get (fst libraries))
+        on_toggle=(keep_flag (snd libraries))>
         "All packages"
       </Checkbox>
       <Separator />
@@ -1325,8 +1597,8 @@ let make (computer : Computer.t) ~repositories ~entries () =
     ]
   in
   let sections =
-    section_page m ~section ~libraries:(fst libraries) ~on_open:show_package
-      ~on_system:(fun () -> go System)
+    section_page m ~section ~libraries:(fst libraries) ~skipped
+      ~on_open:show_package ~on_system:(fun () -> go System)
   in
   let results = results_page m ~query ~on_open:show_package in
   let package = package_page m ~opened in
@@ -1345,10 +1617,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
     Remix_page.list_page remixes ~can_make ~on_open:show_remix
       ~on_choose:choose_remix ~on_make:(fun () -> make_remix None)
   in
-  let remix_page =
-    Remix_page.page remixes ~can_edit:can_make ~opened:opened_remix
-      ~on_edit:(fun id -> make_remix (Some id))
-  in
+  let remix_page = Remix_page.page remixes ~opened:opened_remix in
   let repositories_shown, set_repositories_shown = R.create_signal false in
   (* The Package menu acts on the package whose page is open, as its page's
      buttons do, and updates everything that can be. *)
@@ -1403,12 +1672,16 @@ let make (computer : Computer.t) ~repositories ~entries () =
       </Menu.Item>
     </Menu>
   in
+  let remix_menu =
+    Remix_page.menu remixes ~can_edit:can_make ~opened:opened_remix
+      ~on_edit:(fun id -> make_remix (Some id))
+  in
   <Window
     size=(60., 45.)
     margin=No_spacing
     toolbar
     shortcuts
-    menus=[ package_menu ]
+    menus=[ package_menu; remix_menu ]
     program_menu=[
                    <Menu.Item
                      on_click=(fun () -> R.set set_repositories_shown true)>
@@ -1424,8 +1697,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
       <Pages
         shown=(match R.get place with
               | Section Remixes -> 4
-              | Section (Discover | Installed | Updates | Category _ | Tools) ->
-                  0
+              | Section (All | Installed | Updates | Category _ | Tools) -> 0
               | Results -> 1
               | Package _ -> 2
               | System -> 3

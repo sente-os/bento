@@ -252,7 +252,7 @@ let can_undo t r =
   | Ok c -> not (Remixes.is_unchanged c)
   | Error _ -> false
 
-(* Asked first: the button stands where Undo's was a moment before. *)
+(* Asked first, as nothing undoes it. *)
 let ask_and_delete t (r : Remix.t) =
   App.fork (fun () ->
       let text =
@@ -292,45 +292,19 @@ let count n what =
 
 let capitalized parts = String.capitalize_ascii (String.concat ", " parts)
 
-(* What a card's button does: what the remix would, or that undone. *)
-let card_change t r =
-  if can_undo t r then Some `Undo
+(* What is left for it to do here, the same on its card as on its page. *)
+let left t r =
+  if is_working t r then "Changing your system"
   else
-    match chosen t r (installs r @ uninstalls r) with
-    | [] -> None
-    | _ :: _ -> Some `Apply
-
-(* Asked first, as a card does not show what would change. *)
-let ask_and_change t (r : Remix.t) what =
-  let word, install, uninstall, change =
-    match what with
-    | `Apply ->
-        let n of_ = List.length (chosen t r (of_ r)) in
-        ("Apply", n installs, n uninstalls, apply)
-    | `Undo ->
-        let installed, uninstalled =
-          match changed t r with
-          | Ok c -> (List.length c.installed, List.length c.uninstalled)
-          | Error _ -> (0, 0)
-        in
-        ("Undo", uninstalled, installed, undo)
-  in
-  let text =
-    Printf.sprintf "%s “%s”?\n\nPackages it would %s." word r.name
-      (String.concat ", "
-         (count install "install:" @ count uninstall "uninstall:"))
-  in
-  App.fork (fun () ->
-      if Dialog.alert ~text ~buttons:[ ("Cancel", false); (word, true) ] () then
-        change t r)
+    match
+      List.length (List.filter (is_to_do t) (installs r @ uninstalls r))
+    with
+    | 0 -> "Nothing left to change"
+    | 1 -> "1 change to make"
+    | n -> Printf.sprintf "%d changes to make" n
 
 let said (r : Remix.t) =
   match r.author with "" -> r.description | author -> "By " ^ author
-
-let does (r : Remix.t) =
-  capitalized
-    (count (List.length r.uninstall) "uninstalls"
-    @ count (List.length r.install) "installs")
 
 (* Every remix, as a tile. *)
 let list_page t ~can_make ~on_open ~on_choose ~on_make =
@@ -360,37 +334,11 @@ let list_page t ~can_make ~on_open ~on_choose ~on_make =
         <Tile
           icon=(icon_of t (remix ())) on_click=(fun () -> on_open (remix ()).id)>
           <Tile.Name>(remix ()).name</Tile.Name>
-          <Tile.Text>
-            (if String.equal (said (remix ())) "" then does (remix ())
-             else said (remix ()))
-          </Tile.Text>
-          <Row>
-            <Tile.Text>
-              (if String.equal (said (remix ())) "" then "" else does (remix ()))
-            </Tile.Text>
-            <Show
-              when_=(Option.is_some (card_change t (remix ()))
-                    || is_working t (remix ()))>
-              (fun () ->
-                <Icon_button
-                  sign=(match card_change t (remix ()) with
-                       | Some `Undo -> Icon_button.Uninstall
-                       | Some `Apply | None -> Install)
-                  progress=(if is_working t (remix ()) then
-                              Icon_button.Turning (t.packages.turn ())
-                            else Ready)
-                  tip=((match card_change t (remix ()) with
-                         | Some `Undo -> "Undo "
-                         | Some `Apply | None -> "Apply ")
-                      ^ (remix ()).name)
-                  on_click=(fun () ->
-                             if Option.is_none (R.get t.working) then
-                               Option.iter
-                                 (ask_and_change t (remix ()))
-                                 (card_change t (remix ())))
-                />)
-            </Show>
-          </Row>
+          (* Applied on its page alone, where what it changes is seen. *)
+          <Show when_=(not (String.equal (said (remix ())) ""))>
+            (fun () -> <Tile.Text>(said (remix ()))</Tile.Text>)
+          </Show>
+          <Tile.Text>(left t (remix ()))</Tile.Text>
         </Tile>)
     </For>
   </Scroll>
@@ -401,6 +349,7 @@ type choice = {
   package : string;
   note : string;
   why : string;  (** Why it is not to be chosen, in place of what it is. *)
+  ticks : bool;  (** Whether it is chosen at all, rather than already so. *)
   enabled : bool;
   chosen : bool;
 }
@@ -410,7 +359,8 @@ let named t package =
   | Some e -> t.packages.title e
   | None -> package
 
-(* A change as a package's card, with a tick where its button is elsewhere. *)
+(* A change as a package's card, with a tick where its button is elsewhere;
+   one already made has none. *)
 let card t ~on_choose choice =
   let c () = R.get choice in
   let entry () = t.packages.entry (c ()).package in
@@ -433,24 +383,24 @@ let card t ~on_choose choice =
     </Tile.Text>
     <Row>
       <Tile.Text>(c ()).note</Tile.Text>
-      <Checkbox
-        enabled=(c ()).enabled
-        checked=(c ()).chosen
-        on_toggle=(fun chosen -> on_choose (c ()).key chosen)
-      />
+      <Show when_=(c ()).ticks>
+        (fun () ->
+          <Checkbox
+            enabled=(c ()).enabled
+            checked=(c ()).chosen
+            on_toggle=(fun chosen -> on_choose (c ()).key chosen)
+          />)
+      </Show>
     </Row>
   </Tile>
 
 (* Those a search finds, or all. *)
+(* As Bento's search finds them, or by name what it does not know. *)
 let found t =
   List.filter (fun c ->
-      let summary =
-        Option.fold ~none:""
-          ~some:(fun (e : C.entry) -> e.package.summary)
-          (t.packages.entry c.package)
-      in
-      C.matches (R.get t.query)
-        (String.concat " " [ named t c.package; c.package; summary ]))
+      match t.packages.entry c.package with
+      | Some e -> C.finds (R.get t.query) e
+      | None -> C.matches (R.get t.query) c.package)
 
 (* The changes of a kind, while there are any, under their heading. *)
 let shelf t ~title ~items ~on_choose =
@@ -474,7 +424,7 @@ let shelf t ~title ~items ~on_choose =
               />)
           </Show>
           <Heading>
-            (match (enabled (R.get items), List.length (R.get items)) with
+            (match (enabled (R.get shown), List.length (R.get shown)) with
             | [], n -> Printf.sprintf "%s (%d)" title n
             | able, n ->
                 Printf.sprintf "%s (%d of %d)" title
@@ -490,7 +440,7 @@ let shelf t ~title ~items ~on_choose =
   </Show>
 
 (* The page of the remix named by [opened], as a package's. *)
-let page t ~can_edit ~opened ~on_edit =
+let page t ~opened =
   let remix = R.create_memo (fun () -> Option.bind (R.get opened) (find t)) in
   let field f = Option.fold ~none:"" ~some:f (R.get remix) in
   let items of_ = Option.fold ~none:[] ~some:of_ (R.get remix) in
@@ -508,6 +458,7 @@ let page t ~can_edit ~opened ~on_edit =
               package = item.package;
               note = Option.value (t.packages.status item.package) ~default:"";
               why = "";
+              ticks = true;
               enabled = idle ();
               chosen = not (Names.mem (key r item) (R.get t.left_out));
             }))
@@ -515,7 +466,7 @@ let page t ~can_edit ~opened ~on_edit =
   let on_choose key chosen =
     R.update t.set_left_out ((if chosen then Names.remove else Names.add) key)
   in
-  let standing pick () =
+  let standing ?(of_ = every) pick () =
     items (fun r ->
         List.filter_map
           (fun item ->
@@ -526,15 +477,20 @@ let page t ~can_edit ~opened ~on_edit =
                   package = item.package;
                   note = "";
                   why;
+                  ticks = false;
                   enabled = false;
                   chosen;
                 })
               (pick (state t item)))
-          (every r))
+          (of_ r))
   in
-  let already =
-    standing (function Already -> Some ("", true) | To_do | Cannot _ -> None)
+  (* Apart, as "done" would not say whether it is there or gone. *)
+  let already of_ =
+    standing ~of_ (function
+      | Already -> Some ("", true)
+      | To_do | Cannot _ -> None)
   in
+  let installed = already installs and uninstalled = already uninstalls in
   let impossible =
     standing (function
       | Cannot why -> Some (why, false)
@@ -551,12 +507,6 @@ let page t ~can_edit ~opened ~on_edit =
         | author -> Printf.sprintf "Says it is by %s" author);
       ]
   in
-  let already_line () =
-    let name c = named t c.package in
-    let done_ = already () in
-    Printf.sprintf "Already done (%d): %s" (List.length done_)
-      (String.concat ", " (List.map name done_))
-  in
   let any items = not (List.is_empty (found t (items ()))) in
   (* Only the parts there are, as one with nothing in it still takes room. *)
   let parts () =
@@ -566,67 +516,35 @@ let page t ~can_edit ~opened ~on_edit =
         ("about", not (List.is_empty (about ())));
         ("install", any (to_do installs));
         ("uninstall", any (to_do uninstalls));
-        ("already", any already);
         ("impossible", any impossible);
+        ("installed", any installed);
+        ("uninstalled", any uninstalled);
         ( "nothing",
           searching t
           && not
                (List.exists any
-                  [ to_do installs; to_do uninstalls; already; impossible ]) );
+                  [
+                    to_do installs;
+                    to_do uninstalls;
+                    installed;
+                    uninstalled;
+                    impossible;
+                  ]) );
         ("unsupported", not (List.is_empty (unsupported ())));
       ]
   in
+  (* As its card says, but for what is left out. *)
   let line () =
-    if working () then "Changing your system"
-    else
-      field (fun r ->
-          match List.length (List.filter (is_to_do t) (every r)) with
-          | 0 -> "Nothing left to change"
-          | n ->
-              Printf.sprintf "%d of %d changes chosen"
-                (List.length (chosen t r (every r)))
-                n)
+    field (fun r ->
+        let to_do = List.length (List.filter (is_to_do t) (every r)) in
+        let chosen = List.length (chosen t r (every r)) in
+        if working () || chosen = to_do then left t r
+        else Printf.sprintf "%d of %d changes chosen" chosen to_do)
   in
+  (* As every section's, at the right of its name: what the page is for
+     last; Edit, Share and Delete, seldom wanted, in the Remix menu. *)
   let actions =
     <Row>
-      (* Undone first: what it changed is known only while it is here. *)
-      <Show
-        when_=(is (fun r ->
-                   match changed t r with
-                   | Ok c -> Remixes.is_unchanged c
-                   | Error _ -> true))>
-        (fun () ->
-          <Button
-            enabled=(idle ())
-            on_click=(fun () -> Option.iter (ask_and_delete t) (R.get remix))>
-            "Delete"
-          </Button>)
-      </Show>
-      <Show
-        when_=(is (fun r ->
-                   List.is_empty r.unsupported
-                   &&
-                   match changed t r with
-                   | Ok c -> Remixes.is_unchanged c
-                   | Error _ -> false))>
-        (fun () ->
-          <Button
-            enabled=(idle () && can_edit ())
-            on_click=(fun () ->
-                       Option.iter
-                         (fun (r : Remix.t) -> on_edit r.id)
-                         (R.get remix))>
-            "Edit"
-          </Button>)
-      </Show>
-      <Button
-        enabled=(is (fun r -> List.is_empty r.unsupported))
-        on_click=(fun () ->
-                   Option.iter
-                     (fun r -> ignore (share t r : bool))
-                     (R.get remix))>
-        "Share…"
-      </Button>
       <Show when_=(is (can_undo t))>
         (fun () ->
           <Button
@@ -663,7 +581,10 @@ let page t ~can_edit ~opened ~on_edit =
             shelf t ~title:"Install" ~items:(to_do installs) ~on_choose
         | "uninstall" ->
             shelf t ~title:"Uninstall" ~items:(to_do uninstalls) ~on_choose
-        | "already" -> <Label truncate=true>(already_line ())</Label>
+        | "installed" ->
+            shelf t ~title:"Already installed" ~items:installed ~on_choose
+        | "uninstalled" ->
+            shelf t ~title:"Already uninstalled" ~items:uninstalled ~on_choose
         | "nothing" -> <Label>"Nothing found"</Label>
         | "impossible" ->
             shelf t ~title:"Not possible" ~items:impossible ~on_choose
@@ -675,30 +596,61 @@ let page t ~can_edit ~opened ~on_edit =
     </For>
   </Scroll>
 
-(* A remix of this system: how it differs from air/OS as it comes, to choose
-   from. *)
+(* What is done to the remix whose page is shown, seldom: in a menu, as a
+   package's Install and Uninstall are in Package. *)
+let menu t ~can_edit ~opened ~on_edit =
+  let remix () = Option.bind (R.get opened) (find t) in
+  let idle () = Option.is_none (R.get t.working) in
+  let is f = Option.fold ~none:false ~some:f (remix ()) in
+  let unchanged r =
+    match changed t r with Ok c -> Remixes.is_unchanged c | Error _ -> false
+  in
+  let known (r : Remix.t) = List.is_empty r.unsupported in
+  <Menu title="Remix">
+    <Menu.Item
+      enabled=(idle () && can_edit () && is known)
+      on_click=(fun () ->
+                 Option.iter (fun (r : Remix.t) -> on_edit r.id) (remix ()))>
+      "Edit…"
+    </Menu.Item>
+    <Menu.Item
+      enabled=(is known)
+      on_click=(fun () ->
+                   Option.iter (fun r -> ignore (share t r : bool)) (remix ()))>
+      "Share…"
+    </Menu.Item>
+    <Menu.Separator />
+    (* Undone first: what it changed is known only while it is kept. *)
+    <Menu.Item
+      enabled=(idle () && is unchanged)
+      on_click=(fun () -> Option.iter (ask_and_delete t) (remix ()))>
+      "Delete…"
+    </Menu.Item>
+  </Menu>
 
-let gone t stock =
-  List.filter
-    (fun name ->
-      (not (is_installed t name)) && Decision.remix_can_uninstall name)
-    (List.sort_uniq String.compare stock)
-
-let added t stock =
-  List.filter
-    (fun (e : C.entry) ->
-      C.is_installed e
-      && (not (List.mem e.package.name stock))
-      && not (String.equal e.package.name C.own))
-    (t.packages.entries ())
+(* A remix as its maker wants a system to be: what it installs and what it
+   uninstalls, each found by search and ticked. *)
 
 let repository (e : C.entry) =
   match e.source with Repository name -> Some name | Local | Saved -> None
 
-let is_app (e : C.entry) =
-  match e.kind with App -> true | Tool | Other -> false
+(* What a remix names: apps and command-line tools, and never Bento, as
+   libraries come with what needs them. *)
+let is_named (e : C.entry) =
+  (match e.kind with App | Tool -> true | Other -> false)
+  && not (String.equal e.package.name C.own)
 
-let first_name = "My remix"
+(* One that no remix here has, so that two made here are told apart. *)
+let first_name (all : Remix.t list) =
+  let taken name =
+    List.exists (fun (r : Remix.t) -> String.equal r.name name) all
+  in
+  let rec from n =
+    let name = Printf.sprintf "My remix %d" n in
+    if taken name then from (n + 1) else name
+  in
+  if taken "My remix" then from 2 else "My remix"
+
 let largest_icon = 256 * 1024
 
 let read path =
@@ -711,9 +663,13 @@ let size path =
   | n -> Some (Int64.to_int n)
   | exception Sys_error _ -> None
 
-type section = Remove | Add | Tools | Save
+type section = Install | Uninstall | Save
 
-let place = function Remove -> 0 | Add -> 1 | Tools -> 2 | Save -> 3
+let place = function Install -> 0 | Uninstall -> 1 | Save -> 2
+let sections = [ Install; Uninstall; Save ]
+
+(* Of those a search finds, the most shown: a short one finds hundreds. *)
+let most_found = 48
 
 (* The icon of a remix being made: the one it has, or another. *)
 type chosen_icon = Own | File of string | None_
@@ -731,7 +687,8 @@ let maker t ~editing ~on_made ~on_cancel =
     Option.fold ~none:default ~some:f (Option.bind editing (find t))
   in
   let name, set_name =
-    R.create_signal (at_first (fun r -> r.name) ~default:first_name)
+    R.create_signal
+      (at_first (fun r -> r.name) ~default:(first_name (R.get t.all)))
   in
   let about, set_about =
     R.create_signal (at_first (fun r -> one_line r.description) ~default:"")
@@ -748,104 +705,149 @@ let maker t ~editing ~on_made ~on_cancel =
       |> Option.value ~default:"")
   in
   let picture, set_picture = R.create_signal Own in
-  (* Those not as they are offered. *)
-  let turned, set_turned = R.create_signal Names.empty in
-  let stock = R.create_memo t.store.stock in
-  let from f = Option.fold ~none:[] ~some:f (R.get stock) in
-  let is_chosen key ~offered =
-    Bool.equal offered (not (Names.mem key (R.get turned)))
-  in
   let is_edited () = Option.is_some (R.get base) in
-  let of_base f = Option.fold ~none:[] ~some:f (R.get base) in
-  let base_uninstall () = of_base (fun (r : Remix.t) -> r.uninstall) in
-  let base_install () = of_base (fun (r : Remix.t) -> r.install) in
-  let named_in installs =
-    List.map (fun (i : Remix.install) -> i.package) installs
+  let install_key name = "install " ^ name in
+  let uninstall_key name = "uninstall " ^ name in
+  (* Listed, in the order they came: what the remix edited holds, then what
+     was ticked among those found. *)
+  let installs, set_installs =
+    R.create_signal (at_first (fun r -> r.install) ~default:[])
   in
-  let choice ~key ~package ~note ~offered =
+  let uninstalls, set_uninstalls =
+    R.create_signal (at_first (fun r -> r.uninstall) ~default:[])
+  in
+  let ticked, set_ticked =
+    R.create_signal
+      (Names.of_list
+         (List.map
+            (fun (i : Remix.install) -> install_key i.package)
+            (R.get installs)
+         @ List.map uninstall_key (R.get uninstalls)))
+  in
+  let is_ticked key = Names.mem key (R.get ticked) in
+  let choice ~key ~package ~note =
     {
       key;
       package;
       note;
       why = "";
+      ticks = true;
       enabled = true;
-      chosen = is_chosen key ~offered;
+      chosen = is_ticked key;
     }
   in
-  let uninstall_choice ~offered name =
-    choice ~key:("uninstall " ^ name) ~package:name ~note:"" ~offered
+  let install_choice (i : Remix.install) =
+    choice ~key:(install_key i.package) ~package:i.package ~note:i.repository
   in
-  let uninstalls () =
-    let has = base_uninstall () in
-    List.map (uninstall_choice ~offered:true) has
-    @ List.map
-        (uninstall_choice ~offered:(not (is_edited ())))
-        (from (gone t) |> without has |> without (named_in (base_install ())))
+  let uninstall_choice name =
+    choice ~key:(uninstall_key name) ~package:name ~note:""
   in
-  let install_choice ~offered (i : Remix.install) =
-    choice ~key:("install " ^ i.package) ~package:i.package ~note:i.repository
-      ~offered
+  let matching may =
+    C.search (R.get query)
+      (List.filter
+         (fun (e : C.entry) -> is_named e && may e)
+         (t.packages.entries ()))
   in
-  (* Not a library: one comes with what needs it. *)
-  let wanted stock =
+  (* Install's among what the repositories offer; Uninstall's among what a
+     remix may take away, installed or not. *)
+  let found_installs =
+    R.create_memo (fun () ->
+        if not (searching t) then []
+        else
+          List.filter_map
+            (fun (e : C.entry) ->
+              Option.map
+                (fun repository : Remix.install ->
+                  { package = e.package.name; repository })
+                (repository e))
+            (matching (fun _ -> true)))
+  in
+  let found_uninstalls =
+    R.create_memo (fun () ->
+        if not (searching t) then []
+        else
+          List.map
+            (fun (e : C.entry) -> e.package.name)
+            (matching (fun e -> Decision.remix_can_uninstall e.package.name)))
+  in
+  let named_in installs =
+    List.map (fun (i : Remix.install) -> i.package) installs
+  in
+  let more_installs () =
+    let listed = named_in (R.get installs) in
     List.filter
-      (fun (e : C.entry) ->
-        match e.kind with App | Tool -> true | Other -> false)
-      (added t stock)
+      (fun (i : Remix.install) -> not (List.mem i.package listed))
+      (R.get found_installs)
   in
-  let shared stock =
-    List.filter_map
-      (fun (e : C.entry) ->
-        Option.map
-          (fun repository : (C.entry * Remix.install) ->
-            (e, { package = e.package.name; repository }))
-          (repository e))
-      (wanted stock)
+  let more_uninstalls () =
+    without (R.get uninstalls) (R.get found_uninstalls)
   in
-  let installable () =
-    let has = base_install () in
-    let there = named_in has @ base_uninstall () in
-    List.map (fun i -> (i, install_choice ~offered:true i)) has
-    @ List.filter_map
-        (fun ((e : C.entry), (i : Remix.install)) ->
-          if List.mem i.package there then None
-          else
-            Some (i, install_choice ~offered:(is_app e && not (is_edited ())) i))
-        (from shared)
+  let first l = List.filteri (fun i _ -> i < most_found) l in
+  let is_cut = function
+    | Install -> List.compare_length_with (R.get found_installs) most_found > 0
+    | Uninstall ->
+        List.compare_length_with (R.get found_uninstalls) most_found > 0
+    | Save -> false
   in
-  let installs () = List.map snd (installable ()) in
-  let is_on key =
-    List.exists
-      (fun c -> String.equal c.key key && c.chosen)
-      (uninstalls () @ installs ())
+  (* While searching, in the order found, so that a tick moves nothing; what
+     is listed and not found after, for a search to hide. *)
+  let items_of = function
+    | Install ->
+        let found = first (R.get found_installs) in
+        let listed = R.get installs in
+        let as_listed (i : Remix.install) =
+          Option.value ~default:i
+            (List.find_opt
+               (fun (l : Remix.install) -> String.equal l.package i.package)
+               listed)
+        in
+        List.map install_choice
+          (List.map as_listed found
+          @ List.filter
+              (fun (l : Remix.install) ->
+                not (List.mem l.package (named_in found)))
+              listed)
+    | Uninstall ->
+        let found = first (R.get found_uninstalls) in
+        List.map uninstall_choice (found @ without found (R.get uninstalls))
+    | Save -> []
   in
+  (* Ticked, a result stays in its list, and goes from the other's ticks. *)
   let on_choose key chosen =
-    if not (Bool.equal (is_on key) chosen) then
-      R.update set_turned (fun turned ->
-          if Names.mem key turned then Names.remove key turned
-          else Names.add key turned)
+    let after prefix =
+      if String.starts_with ~prefix key then
+        Some
+          (String.sub key (String.length prefix)
+             (String.length key - String.length prefix))
+      else None
+    in
+    (if chosen then
+       match (after "install ", after "uninstall ") with
+       | Some name, _ ->
+           Option.iter
+             (fun i -> R.update set_installs (fun l -> l @ [ i ]))
+             (List.find_opt
+                (fun (i : Remix.install) -> String.equal i.package name)
+                (more_installs ()));
+           R.update set_ticked (Names.remove (uninstall_key name))
+       | None, Some name ->
+           if List.mem name (more_uninstalls ()) then
+             R.update set_uninstalls (fun l -> l @ [ name ]);
+           R.update set_ticked (Names.remove (install_key name))
+       | None, None -> ());
+    R.update set_ticked ((if chosen then Names.add else Names.remove) key)
   in
-  let chosen_gone () =
-    List.filter_map
-      (fun c -> if c.chosen then Some c.package else None)
-      (uninstalls ())
+  let chosen_installs () =
+    List.filter
+      (fun (i : Remix.install) -> is_ticked (install_key i.package))
+      (R.get installs)
   in
-  let chosen_added () =
-    List.filter_map
-      (fun (i, c) -> if c.chosen then Some i else None)
-      (installable ())
+  let chosen_uninstalls () =
+    List.filter (fun name -> is_ticked (uninstall_key name)) (R.get uninstalls)
   in
-  let is_tool c =
-    match t.packages.entry c.package with
-    | Some { kind = Tool; _ } -> true
-    | Some { kind = App | Other; _ } | None -> false
-  in
-  let tools () = List.filter is_tool (installs ()) in
-  let apps () = List.filter (fun c -> not (is_tool c)) (installs ()) in
   let trimmed text = String.trim (R.get text) in
-  let uninstalled () = List.length (chosen_gone ()) in
-  let installed () = List.length (chosen_added ()) in
-  let unshared () = List.length (from wanted) - List.length (from shared) in
+  let installed () = List.length (chosen_installs ()) in
+  let uninstalled () = List.length (chosen_uninstalls ()) in
   let made () : Remix.t =
     let base = R.get base in
     (* Another person's, changed, is one of its own. *)
@@ -872,8 +874,8 @@ let maker t ~editing ~on_made ~on_cancel =
         | File path -> read path
         | None_ -> None);
       preview = Option.bind base (fun (r : Remix.t) -> r.preview);
-      uninstall = chosen_gone ();
-      install = chosen_added ();
+      uninstall = chosen_uninstalls ();
+      install = chosen_installs ();
       unsupported = [];
     }
   in
@@ -888,73 +890,49 @@ let maker t ~editing ~on_made ~on_cancel =
   let is_ready () =
     uninstalled () + installed () > 0 && not (String.equal (trimmed name) "")
   in
-  let items_of = function
-    | Remove -> uninstalls ()
-    | Add -> apps ()
-    | Tools -> tools ()
-    | Save -> []
-  in
   let title = function
-    | Remove -> "Apps to remove"
-    | Add -> "Apps to add"
-    | Tools -> "Command-line tools"
+    | Install -> "Install"
+    | Uninstall -> "Uninstall"
     | Save -> "Save"
   in
-  let sections =
-    R.create_memo (fun () ->
-        List.filter
-          (fun section -> not (List.is_empty (items_of section)))
-          [ Remove; Add; Tools ]
-        @ [ Save ])
-  in
-  let gone_to, set_section = R.create_signal Remove in
-  let after n = List.find_opt (fun s -> place s >= n) (R.get sections) in
-  (* A section may go while it is shown, as packages change. *)
-  let section =
-    R.create_memo (fun () ->
-        Option.value (after (place (R.get gone_to))) ~default:Save)
-  in
-  let go section =
-    R.set set_query "";
-    R.set set_section section
-  in
-  let previous () =
-    List.find_opt
-      (fun s -> place s < place (R.get section))
-      (List.rev (R.get sections))
+  let section, set_section = R.create_signal Install in
+  (* The search stays: the field is never given text, as one given what it
+     has just said can lose what was typed since. *)
+  let go section = R.set set_section section in
+  let beside n =
+    List.find_opt (fun s -> place s = place (R.get section) + n) sections
   in
   let is_at s = Int.equal (place s) (place (R.get section)) in
   let lines () =
     List.map
       (fun section ->
         let chosen =
-          List.length (List.filter (fun c -> c.chosen) (items_of section))
+          match section with
+          | Install -> installed ()
+          | Uninstall -> uninstalled ()
+          | Save -> 0
         in
         Sidebar.Entry
           {
             icon =
               Icon.Type
                 (match section with
-                | Remove -> "application/x-vnd.Be-volume"
-                | Add -> "application/x-vnd.haiku-package"
-                | Tools -> "application/x-vnd.Haiku-Terminal"
+                | Install -> "application/x-vnd.haiku-package"
+                | Uninstall -> "application/x-vnd.Be-volume"
                 | Save -> "application/x-vnd.Be-directory");
             text =
               (if chosen = 0 then title section
                else Printf.sprintf "%s (%d)" (title section) chosen);
             value = section;
           })
-      (R.get sections)
+      sections
   in
   let summary () =
-    match (R.get stock, R.get base) with
-    | None, None -> "Bento cannot tell what you changed of this system"
-    | Some _, _ | None, Some _ -> (
-        match
-          count (uninstalled ()) "uninstalls" @ count (installed ()) "installs"
-        with
-        | [] -> "Nothing is chosen yet"
-        | does -> capitalized does)
+    match
+      count (installed ()) "installs" @ count (uninstalled ()) "uninstalls"
+    with
+    | [] -> "Nothing is chosen yet"
+    | does -> capitalized does
   in
   let shown_icon () =
     match (R.get picture, R.get base) with
@@ -1006,36 +984,32 @@ let maker t ~editing ~on_made ~on_cancel =
       </Form>
     </Column>
   in
-  (* Every section's while searching, or the one's chosen. *)
+  (* The step's list, or what its search finds, with what to do while it is
+     empty. *)
   let parts () =
-    let part s =
-      match s with
-      | Remove -> "remove"
-      | Add -> "add"
-      | Tools -> "tools"
-      | Save -> "save"
-    in
-    if not (searching t) then
-      part (R.get section)
-      ::
-      (match R.get section with
-      | Add when unshared () > 0 -> [ "unshared" ]
-      | Remove | Add | Tools | Save -> [])
-    else
-      match
-        List.filter
-          (fun s -> not (List.is_empty (found t (items_of s))))
-          (R.get sections)
-      with
-      | [] -> [ "nothing" ]
-      | some -> List.map part some
+    match R.get section with
+    | Save -> [ "save" ]
+    | (Install | Uninstall) as s ->
+        let shelf =
+          match s with Install -> "install" | Uninstall | Save -> "uninstall"
+        in
+        if not (searching t) then
+          shelf :: (if List.is_empty (items_of s) then [ "hint" ] else [])
+        else
+          (if List.is_empty (found t (items_of s)) then [ "nothing" ]
+           else [ shelf ])
+          @ if is_cut s then [ "cut" ] else []
   in
   let shelf_of s =
     shelf t ~title:(title s) ~items:(fun () -> items_of s) ~on_choose
   in
   let search =
     <Frame width=(Exactly 19.)>
-      <Text_field label="Search:" text=(R.get query) on_change=(R.set set_query)
+      <Text_field
+        label="Find:"
+        enabled=(not (is_at Save))
+        text=""
+        on_change=(R.set set_query)
       />
     </Frame>
   in
@@ -1048,7 +1022,13 @@ let maker t ~editing ~on_made ~on_cancel =
       draw=(fun _size -> [])
     />
   in
-  let is_last () = is_at Save && not (searching t) in
+  let is_last () = is_at Save in
+  let hint () =
+    Printf.sprintf "Search for the apps and command-line tools it %s"
+      (match R.get section with
+      | Install -> "installs"
+      | Uninstall | Save -> "uninstalls")
+  in
   <Window
     size=(60., 42.)
     margin=No_spacing
@@ -1060,29 +1040,30 @@ let maker t ~editing ~on_made ~on_cancel =
               ]
     on_close=on_cancel>
     <Row spacing=No_spacing>
-      <Sidebar
-        lines=(lines ())
-        selected=(fun s -> is_at s && not (searching t))
-        on_select=go
-      />
+      <Sidebar lines=(lines ()) selected=is_at on_select=go />
       <Separator />
       <Column spacing=No_spacing>
         <Scroll document=false border=false>
           <For key=Fun.id each=(parts ())>
             (fun part ->
               match R.get part with
-              | "remove" -> shelf_of Remove
-              | "add" -> shelf_of Add
-              | "tools" -> shelf_of Tools
+              | "install" -> shelf_of Install
+              | "uninstall" -> shelf_of Uninstall
               | "save" -> naming ()
-              | "unshared" ->
+              | "hint" -> <Label>(hint ())</Label>
+              | "cut" ->
                   <Label>
                     (Printf.sprintf
-                       "%d more came from no repository, so nobody else could \
-                        install them."
-                       (unshared ()))
+                       "Only the first %d found of each: type more of a name"
+                       most_found)
                   </Label>
-              | _ -> <Label>"Nothing found"</Label>)
+              | _ ->
+                  <Label>
+                    (match R.get section with
+                    | Install ->
+                        "Nothing found among what your repositories offer"
+                    | Uninstall | Save -> "Nothing found")
+                  </Label>)
           </For>
         </Scroll>
         <Separator />
@@ -1091,17 +1072,14 @@ let maker t ~editing ~on_made ~on_cancel =
             <Button on_click=on_cancel>"Cancel"</Button>
             <Glue />
             <Button
-              enabled=(Option.is_some (previous ()) && not (searching t))
-              on_click=(fun () -> Option.iter go (previous ()))>
+              enabled=(Option.is_some (beside (-1)))
+              on_click=(fun () -> Option.iter go (beside (-1)))>
               "Previous"
             </Button>
             <Show when_=(not (is_last ()))>
               (fun () ->
                 <Button
-                  default=true
-                  enabled=(not (searching t))
-                  on_click=(fun () ->
-                             Option.iter go (after (place (R.get section) + 1)))>
+                  default=true on_click=(fun () -> Option.iter go (beside 1))>
                   "Next"
                 </Button>)
             </Show>

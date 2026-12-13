@@ -34,7 +34,6 @@ type remixes = {
   add : string -> (Remix.t, Remixes.error) result;
   save : string -> Remix.t -> (unit, Remixes.error) result;
   new_id : unit -> string;
-  stock : unit -> string list option;
   all : unit -> Remix.t list;
   delete : Remix.t -> (unit, Remixes.error) result;
   icon : Remix.t -> string option;
@@ -54,6 +53,11 @@ type t = {
     default:bool ->
     bool Guitype.Reactive.accessor
     * (bool -> (unit, Guitype.Setting.error) result);
+  text :
+    string ->
+    default:string ->
+    string Guitype.Reactive.accessor
+    * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
 }
 
@@ -111,10 +115,6 @@ let this ~mono_clock =
                 | Ok () | Error _ -> ())
               (Remixes.save path remix));
         new_id;
-        stock =
-          (fun () ->
-            Stock.packages ~release:"/boot/system/data/airos/release"
-              ~records:"/boot/system/packages/administrative/airos/releases");
         all = (fun () -> Remixes.all ~folder);
         delete = Remixes.delete ~folder;
         icon = Remixes.icon ~folder;
@@ -149,5 +149,6 @@ let this ~mono_clock =
         set_settings = S.set_settings;
       };
     flag = Guitype.Setting.flag;
+    text = Guitype.Setting.text;
     wait = Eio.Time.Mono.sleep_span mono_clock;
   }

@@ -123,6 +123,30 @@ let every_word_counts () =
   Alcotest.check strings "nothing has both" []
     (names (C.search "zip editor" catalogue))
 
+let finds_the_maker () =
+  let made =
+    {
+      (package ~summary:"A small calendar" "cally") with
+      copyrights = [ "2026 Sente" ];
+    }
+  in
+  let entries =
+    C.make ~compare:P.compare_versions
+      ~repositories:
+        [
+          {
+            name = "far";
+            base_url = "";
+            packages = [ made; package ~summary:"Zip archives" "zip" ];
+          };
+        ]
+      ~installed:[] ~saved:[]
+  in
+  Alcotest.check strings "by who made it" [ "cally" ]
+    (names (C.search "sente" entries));
+  Alcotest.check strings "not by its repository" []
+    (names (C.search "far" entries))
+
 let missing_names_the_need () =
   let check expected message =
     Alcotest.(check (option string)) message expected (C.missing message)
@@ -381,6 +405,7 @@ let () =
             empty_query_finds_all;
           Alcotest.test_case "names rank first" `Quick ranks_name_first;
           Alcotest.test_case "every word counts" `Quick every_word_counts;
+          Alcotest.test_case "finds the maker" `Quick finds_the_maker;
         ] );
       ( "kind",
         [

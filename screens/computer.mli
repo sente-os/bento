@@ -22,7 +22,8 @@ type packages = {
 }
 
 type system = {
-  on_airos : bool;  (** Whether the rest may be called, but [read]. *)
+  on_airos : bool;
+      (** Whether the rest may be called, but [read] and [settings]. *)
   read : unit -> S.system option;
   check : unit -> (S.found, S.error) result;
   install : string -> (unit, [ S.error | `Cancelled ]) result;
@@ -41,7 +42,6 @@ type remixes = {
   add : string -> (Remix.t, Remixes.error) result;
   save : string -> Remix.t -> (unit, Remixes.error) result;
   new_id : unit -> string;  (** No other remix's. *)
-  stock : unit -> string list option;  (** {!Stock.packages}. *)
   all : unit -> Remix.t list;
   delete : Remix.t -> (unit, Remixes.error) result;
   icon : Remix.t -> string option;
@@ -62,6 +62,11 @@ type t = {
     default:bool ->
     bool Guitype.Reactive.accessor
     * (bool -> (unit, Guitype.Setting.error) result);
+  text :
+    string ->
+    default:string ->
+    string Guitype.Reactive.accessor
+    * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
 }
 
