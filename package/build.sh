@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=bento VERSION=0.1 REVISION=65
+NAME=bento VERSION=0.1.0 REVISION=1
 SUMMARY="Bento, which installs apps and tools from your repositories"
 DESCRIPTION="Finds what the configured repositories offer as you type, and \
 installs or uninstalls it with what it needs, as pkgman does: in the \
