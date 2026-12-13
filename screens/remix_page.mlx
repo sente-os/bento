@@ -633,7 +633,9 @@ let page t ~can_edit ~opened ~on_edit =
             "Undo remix"
           </Button>)
       </Show>
+      (* What the page is for, so the window's default. *)
       <Button
+        default=true
         enabled=(idle ()
                 && is (fun r -> not (List.is_empty (chosen t r (every r)))))
         on_click=(fun () -> Option.iter (apply t) (R.get remix))>
@@ -829,15 +831,32 @@ let maker t ~editing ~on_made ~on_cancel =
   in
   let first l = List.filteri (fun i _ -> i < most_found) l in
   let is_cut = function
-    | Install -> List.compare_length_with (more_installs ()) most_found > 0
-    | Uninstall -> List.compare_length_with (more_uninstalls ()) most_found > 0
+    | Install -> List.compare_length_with (R.get found_installs) most_found > 0
+    | Uninstall ->
+        List.compare_length_with (R.get found_uninstalls) most_found > 0
     | Save -> false
   in
+  (* While searching, in the order found, so that a tick moves nothing; what
+     is listed and not found after, for a search to hide. *)
   let items_of = function
     | Install ->
-        List.map install_choice (R.get installs @ first (more_installs ()))
+        let found = first (R.get found_installs) in
+        let listed = R.get installs in
+        let as_listed (i : Remix.install) =
+          Option.value ~default:i
+            (List.find_opt
+               (fun (l : Remix.install) -> String.equal l.package i.package)
+               listed)
+        in
+        List.map install_choice
+          (List.map as_listed found
+          @ List.filter
+              (fun (l : Remix.install) ->
+                not (List.mem l.package (named_in found)))
+              listed)
     | Uninstall ->
-        List.map uninstall_choice (R.get uninstalls @ first (more_uninstalls ()))
+        let found = first (R.get found_uninstalls) in
+        List.map uninstall_choice (found @ without found (R.get uninstalls))
     | Save -> []
   in
   (* Ticked, a result stays in its list, and goes from the other's ticks. *)

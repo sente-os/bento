@@ -765,6 +765,25 @@ let remix_one_way =
       Alcotest.(check (list string)) "installs" [] (installs r);
       Alcotest.(check (list string)) "uninstalls" [ "paint" ] r.uninstall)
 
+let remix_still =
+  test "a tick moves no card" ~with_:with_changes (fun t _c ->
+      making t;
+      find t "itself";
+      let order () =
+        let screen = Headless.screen t in
+        let at text =
+          let n = String.length text in
+          let rec go i =
+            if String.equal (String.sub screen i n) text then i else go (i + 1)
+          in
+          go 0
+        in
+        Int.compare (at {|label "Paint"|}) (at {|label "Zip"|})
+      in
+      let before = order () in
+      Headless.press t "Zip";
+      Alcotest.(check int) "as it was" before (order ()))
+
 let remix_unticked =
   test "unticked, it stays listed, and is left out" ~with_:with_changes
     (fun t c ->
@@ -929,6 +948,7 @@ let () =
           remix_found;
           remix_one_way;
           remix_unticked;
+          remix_still;
           remix_card;
           remix_edited;
           remix_edited_others;
