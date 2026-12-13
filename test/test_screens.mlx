@@ -538,7 +538,11 @@ let adding t address =
 let repository_bare =
   test "an address without its scheme is told so" (fun t _c ->
       adding t "pkg.getsente.io";
-      shows t "“pkg.getsente.io” is not a repository's address")
+      shows t "“pkg.getsente.io” is not a repository's address";
+      Headless.press t "OK";
+      Headless.settle t;
+      (* Not tried: what was typed stays, to be put right. *)
+      shows t {|(New repository:) "pkg.getsente.io"|})
 
 let repository_none =
   test "an address that leads to no repository is told so"

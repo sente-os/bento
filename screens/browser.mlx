@@ -1190,6 +1190,8 @@ let repositories_window m ~close =
   let work doing f =
     repository_work m ~doing ~on_failure:tell (fun () -> Eio.Cancel.protect f)
   in
+  (* The repository work is being done to: its card says what. *)
+  let acting, set_acting = R.create_signal "" in
   let adding, set_adding = R.create_signal "" in
   (* Package Kit says no more than "Invalid Argument" of an address that
      leads to no repository. *)
@@ -1218,12 +1220,15 @@ let repositories_window m ~close =
                "“%s” is not a repository's address: one begins with https://, \
                 as https://pkg.getsente.io/airos/arm64."
                url))
-    else
+    else begin
+      R.set set_acting "";
       work "Adding the repository…" (fun () ->
           let* (_name : string) = added url in
           Ok (R.set set_adding ""))
+    end
   in
   let use (r : C.repository) enabled =
+    R.set set_acting r.url;
     if enabled then
       work
         ("Enabling " ^ r.name ^ "…")
@@ -1243,7 +1248,8 @@ let repositories_window m ~close =
         r.name
     in
     if Dialog.alert ~text ~buttons:[ ("Cancel", false); ("Delete", true) ] ()
-    then
+    then begin
+      R.set set_acting r.url;
       work
         ("Deleting " ^ r.name ^ "…")
         (fun () ->
@@ -1252,6 +1258,7 @@ let repositories_window m ~close =
             else Ok ()
           in
           keep (without r.url))
+    end
   in
   let tile repository =
     let r () = (R.get repository : C.repository) in
@@ -1260,7 +1267,11 @@ let repositories_window m ~close =
         <Column spacing=No_spacing>
           <Tile.Name>(r ()).name</Tile.Name>
           <Tile.Text>(r ()).url</Tile.Text>
-          <Tile.Text>(packages_text m (r ()))</Tile.Text>
+          <Tile.Text>
+            (match R.get m.repository_status with
+            | Working doing when String.equal (R.get acting) (r ()).url -> doing
+            | Working _ | Idle -> packages_text m (r ()))
+          </Tile.Text>
         </Column>
         (* Set again as each piece of work ends: one that failed leaves
            the box as the click made it. *)
@@ -1295,11 +1306,6 @@ let repositories_window m ~close =
         "Add"
       </Button>
     </Row>
-    (* Always there, empty when nothing is being done, so that the window
-       does not grow and shrink with it. *)
-    <Label>
-      (match R.get m.repository_status with Idle -> "" | Working text -> text)
-    </Label>
   </Window>
 
 let same_place a b =
