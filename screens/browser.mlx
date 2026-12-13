@@ -226,9 +226,6 @@ let change_now ?(ask = false) ?(along = []) ?(agree = fun _plan -> Ok ()) m
 let request ?ask m change names =
   App.fork (fun () -> ignore (change_now ?ask m change names : bool))
 
-(* Asked from a fiber of its own, as a dialog is. *)
-let tell text = Dialog.alert ~kind:Stop ~text ~buttons:[ ("OK", ()) ] ()
-
 (* Adding, removing or refreshing repositories rewrites what the catalogue
    reads, as a change of packages does, so they take turns. A failure is
    told once the turn is over, so its alert holds up no change. *)
@@ -338,7 +335,7 @@ let start path =
   match Program.start path with
   | Ok () -> ()
   | Error why ->
-      tell
+      Dialog.tell ~kind:Stop
         (Printf.sprintf "Bento could not open %s: %s" (Filename.basename path)
            (Program.error_to_string why))
 
@@ -646,7 +643,7 @@ let sidebar m ~libraries =
 let keep_flag set answer =
   match set answer with
   | Ok () -> ()
-  | Error e -> tell (Setting.error_to_string e)
+  | Error e -> Dialog.tell ~kind:Stop (Setting.error_to_string e)
 
 let keep_text = keep_flag
 
@@ -1137,7 +1134,7 @@ type place =
    Repositories preferences keep them, in its file: a repository disabled in
    one is there to be enabled in the other. *)
 let known_file () =
-  Filename.concat (Haiku.Folder.find Settings) "Repositories_settings"
+  Filename.concat (Files.folder Settings) "Repositories_settings"
 
 let known_repositories () =
   match Haiku.Message.read (known_file ()) with
@@ -1231,7 +1228,8 @@ let repositories_window m ~close =
   (* Let finish when the window closes: half done, a repository could be
      in the system twice, or not at all. *)
   let work doing f =
-    repository_work m ~doing ~on_failure:tell (fun () -> Eio.Cancel.protect f)
+    repository_work m ~doing ~on_failure:(Dialog.tell ~kind:Stop) (fun () ->
+        Eio.Cancel.protect f)
   in
   (* The repository work is being done to: its card says what. *)
   let acting, set_acting = R.create_signal "" in
@@ -1258,7 +1256,7 @@ let repositories_window m ~close =
            [ "https://"; "http://"; "file://" ])
     then
       App.fork (fun () ->
-          tell
+          Dialog.tell ~kind:Stop
             (Printf.sprintf
                "“%s” is not a repository's address: one begins with https://, \
                 as https://pkg.getsente.io/airos/arm64."
@@ -1335,7 +1333,7 @@ let repositories_window m ~close =
     title="Repositories"
     size=(48., 0.)
     resizable=false
-    shortcuts=[ (Window.Escape, close) ]
+    shortcuts=[ (Key.Escape, close) ]
     on_close=close>
     <For key=(fun (r : C.repository) -> r.url) each=(R.get listed)>tile</For>
     <Row>
@@ -1590,9 +1588,9 @@ let make (computer : Computer.t) ~repositories ~entries () =
   in
   let shortcuts =
     [
-      (Window.Escape, back);
-      (Command Left_arrow, back);
-      (Command Right_arrow, forward);
+      (Key.Escape, back);
+      (Command Left, back);
+      (Command Right, forward);
       (Command (Char 'f'), fun () -> View.focus search);
     ]
   in

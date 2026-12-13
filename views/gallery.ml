@@ -4,8 +4,9 @@ module Drawing = Guitype.Drawing
 module Canvas = Guitype.Canvas
 module View = Guitype.View
 module Window = Guitype.Window
+module Key = Guitype.Key
 
-let black = Drawing.Rgb (Color.rgb ~red:0 ~green:0 ~blue:0)
+let black = Drawing.Rgb Color.black
 
 let frames files ({ width; em; read; _ } : Drawing.size) =
   let height = Float.round (em *. 9.) and gap = Float.round (em *. 0.5) in
@@ -58,16 +59,16 @@ let large ~title ~files ~first ~close =
       ~grows:(Const Both) ~draw:(Const draw)
       ~on_key:(function
         | Left -> turn (-1)
-        | Right | Typed ' ' -> turn 1
-        | Up | Down | Page_up | Page_down | Home | End | Enter | Backspace
-        | Delete | Typed _ | Command _ ->
+        | Right | Char ' ' -> turn 1
+        | Up | Down | Page_up | Page_down | Home | End | Enter | Escape
+        | Backspace | Delete | Char _ | Command _ ->
             ())
       ()
   in
   Window.make
     ~size:(Const (70., 40.))
     ~margin:(Const No_spacing)
-    ~shortcuts:(Const [ (Window.Escape, close) ])
+    ~shortcuts:(Const [ (Key.Escape, close) ])
     ~title:
       (Derived
          (fun () ->

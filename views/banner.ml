@@ -4,8 +4,8 @@ module Drawing = Guitype.Drawing
 module Canvas = Guitype.Canvas
 
 let height = 16.
-let black = Drawing.Rgb (Color.rgb ~red:0 ~green:0 ~blue:0)
-let white = Drawing.Rgb (Color.rgb ~red:255 ~green:255 ~blue:255)
+let black = Drawing.Rgb Color.black
+let white = Drawing.Rgb Color.white
 
 let at_bottom ({ left; bottom; _ } : Drawing.rect) ~width ~height : Drawing.rect
     =

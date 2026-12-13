@@ -99,9 +99,7 @@ let new_id () =
        (List.of_seq (String.to_seq bytes)))
 
 let this ~mono_clock =
-  let folder =
-    Filename.concat (Guitype.Haiku.Folder.find Data) "Bento/Remixes"
-  in
+  let folder = Filename.concat (Guitype.Files.folder Data) "Bento/Remixes" in
   {
     remixes =
       {

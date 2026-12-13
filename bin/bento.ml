@@ -3,8 +3,8 @@
 (* Bento was Software: what it kept comes along, once, each thing that Bento
    has not made yet. *)
 let keep_software_files () =
-  let settings = Guitype.Haiku.Folder.find Settings
-  and data = Guitype.Haiku.Folder.find Data in
+  let settings = Guitype.Files.folder Settings
+  and data = Guitype.Files.folder Data in
   List.iter
     (fun (folder, kept) ->
       let before = Filename.concat folder ("Software" ^ kept)

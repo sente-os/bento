@@ -180,25 +180,17 @@ let warn_unsettled m =
           ()
       then restart m
   | Some Did_not_start ->
-      Dialog.alert ~kind:Warning
-        ~text:(text "air/OS's update did not start: see what to do in Updates.")
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell ~kind:Warning
+        (text "air/OS's update did not start: see what to do in Updates.")
   | Some Cut_short ->
-      Dialog.alert ~kind:Warning
-        ~text:
-          (text
-             "Installing air/OS's update was cut short: see what to do in \
-              Updates.")
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell ~kind:Warning
+        (text
+           "Installing air/OS's update was cut short: see what to do in \
+            Updates.")
   | Some Older ->
-      Dialog.alert ~kind:Warning
-        ~text:
-          (text
-             "An older version of air/OS runs: choose which to keep in Updates.")
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell ~kind:Warning
+        (text
+           "An older version of air/OS runs: choose which to keep in Updates.")
   | Some Current | None -> ()
 
 (* What takes a restart to do, and the restart. *)
@@ -441,14 +433,8 @@ let use m (v : V.t) =
                 (fun () -> R.set m.set_look Not_yet)
                 (m.computer.go_back v)))
   | true, Some Current ->
-      Dialog.alert
-        ~text:(v.title ^ " is no longer whole, so it cannot be started.")
-        ~buttons:[ ("OK", ()) ]
-        ()
-  | (true | false), _ ->
-      Dialog.alert ~text:"air/OS has a change to finish first."
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell (v.title ^ " is no longer whole, so it cannot be started.")
+  | (true | false), _ -> Dialog.tell "air/OS has a change to finish first."
 
 let older m =
   Option.fold ~none:[]

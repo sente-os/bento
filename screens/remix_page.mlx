@@ -85,8 +85,6 @@ let keep t (r : Remix.t) change =
     (fun () -> R.update t.set_changed (Ids.add r.id (Ok change)))
     (t.store.set_changed r change)
 
-let tell text = Dialog.alert ~kind:Stop ~text ~buttons:[ ("OK", ()) ] ()
-
 (* What a file holds, kept, for its page. *)
 let add t path =
   match t.store.add path with
@@ -95,7 +93,7 @@ let add t path =
       R.update t.set_changed (Ids.add r.id (t.store.changed r));
       Some r
   | Error e ->
-      tell
+      Dialog.tell ~kind:Stop
         (Printf.sprintf "Bento could not open %s. %s" (Filename.basename path)
            (Remixes.error_to_string e));
       None
@@ -166,7 +164,7 @@ let with_plan (c : Remixes.changed) (plan : P.plan) : Remixes.changed =
 (* Written down before it is made, and taken back if it is not. *)
 let make_change t r ~may ~along change name =
   match changed t r with
-  | Error e -> tell (Remixes.error_to_string e)
+  | Error e -> Dialog.tell ~kind:Stop (Remixes.error_to_string e)
   | Ok before ->
       let agree plan =
         match
@@ -182,7 +180,7 @@ let make_change t r ~may ~along change name =
       in
       if not (t.packages.change ~along ~agree change name) then
         Result.iter_error
-          (fun e -> tell (Remixes.error_to_string e))
+          (fun e -> Dialog.tell ~kind:Stop (Remixes.error_to_string e))
           (keep t r before)
 
 (* One at a time: what each does to the system decides what the next does. *)
@@ -221,7 +219,7 @@ let forget_undone t r =
         }
       in
       Result.iter_error
-        (fun e -> tell (Remixes.error_to_string e))
+        (fun e -> Dialog.tell ~kind:Stop (Remixes.error_to_string e))
         (keep t r still))
     (changed t r)
 
@@ -229,7 +227,7 @@ let undo t r =
   work t r (fun () ->
       forget_undone t r;
       (match changed t r with
-      | Error e -> tell (Remixes.error_to_string e)
+      | Error e -> Dialog.tell ~kind:Stop (Remixes.error_to_string e)
       | Ok c ->
           let make_change =
             make_change t r ~may:Decision.can_uninstall ~along:c.installed
@@ -268,7 +266,7 @@ let ask_and_delete t (r : Remix.t) =
       then
         match t.store.delete r with
         | Ok () -> R.set t.set_all (t.store.all ())
-        | Error e -> tell (Remixes.error_to_string e))
+        | Error e -> Dialog.tell ~kind:Stop (Remixes.error_to_string e))
 
 (* As a file, to be given away. *)
 let share t (r : Remix.t) =
@@ -279,7 +277,7 @@ let share t (r : Remix.t) =
       match t.store.save path r with
       | Ok () -> true
       | Error e ->
-          tell (Remixes.error_to_string e);
+          Dialog.tell ~kind:Stop (Remixes.error_to_string e);
           false)
 
 let icon = Icon.Type "application/x-vnd.Haiku-Appearance"
@@ -881,7 +879,7 @@ let maker t ~editing ~on_made ~on_cancel =
   in
   let keep (remix : Remix.t) =
     match t.store.keep remix with
-    | Error e -> tell (Remixes.error_to_string e)
+    | Error e -> Dialog.tell ~kind:Stop (Remixes.error_to_string e)
     | Ok () ->
         R.set t.set_all (t.store.all ());
         on_made remix.id
@@ -952,8 +950,9 @@ let maker t ~editing ~on_made ~on_cancel =
     | path :: _ -> (
         match size path with
         | Some n when n <= largest_icon -> R.set set_picture (File path)
-        | Some _ -> tell "The icon may have no more than 256 KB."
-        | None -> tell "The icon could not be read.")
+        | Some _ ->
+            Dialog.tell ~kind:Stop "The icon may have no more than 256 KB."
+        | None -> Dialog.tell ~kind:Stop "The icon could not be read.")
   in
   let naming () =
     <Column>
