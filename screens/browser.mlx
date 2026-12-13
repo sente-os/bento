@@ -614,7 +614,12 @@ let sidebar m ~libraries =
   in
   let waiting =
     List.length (shown_in Updates ~libraries entries)
-    + match System_page.newer m.system with Some _ -> 1 | None -> 0
+    +
+    if
+      Option.is_some (System_page.newer m.system)
+      || System_page.unsettled m.system
+    then 1
+    else 0
   in
   let categories =
     List.filter_map
@@ -991,6 +996,8 @@ let package_page m ~opened =
   in
   let summary () = field (fun e -> e.package.summary) in
   let openable () = Option.fold ~none:false ~some:can_open (R.get entry) in
+  (* While air/OS waits for a restart or a choice, no package is changed. *)
+  let waits () = System_page.unsettled m.system in
   let removable () = installed () && Decision.can_uninstall (name ()) in
   (* One with nothing to do, as Bento's own, leaves no room for it. *)
   let doable () =
@@ -1033,7 +1040,7 @@ let package_page m ~opened =
               <Show when_=(not (installed ()))>
                 (fun () ->
                   <Button
-                    enabled=(Option.is_none (task ()))
+                    enabled=(Option.is_none (task ()) && not (waits ()))
                     on_click=(fun () -> request m Install [ name () ])>
                     "Install"
                   </Button>)
@@ -1041,7 +1048,7 @@ let package_page m ~opened =
               <Show when_=(updatable ())>
                 (fun () ->
                   <Button
-                    enabled=(Option.is_none (task ()))
+                    enabled=(Option.is_none (task ()) && not (waits ()))
                     on_click=(fun () -> request m Update [ name () ])>
                     "Update"
                   </Button>)
@@ -1049,7 +1056,7 @@ let package_page m ~opened =
               <Show when_=(removable ())>
                 (fun () ->
                   <Button
-                    enabled=(Option.is_none (task ()))
+                    enabled=(Option.is_none (task ()) && not (waits ()))
                     on_click=(fun () -> request m Uninstall [ name () ])>
                     "Uninstall"
                   </Button>)
@@ -1058,6 +1065,9 @@ let package_page m ~opened =
         </Show>
       </Row>
       <Separator />
+      <Show when_=(waits () && doable ())>
+        (fun () -> <Paragraph>(System_page.unsettled_text m.system)</Paragraph>)
+      </Show>
       <Show when_=(downloading ())>
         (fun () ->
           <Progress

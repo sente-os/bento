@@ -82,6 +82,23 @@ let newer m =
       None
   | (Not_yet | Looking | Newest _ | Failed _), _ -> None
 
+(* Why packages wait, while they do: what to do first, in words. *)
+let unsettled_text m =
+  match condition m with
+  | Some V.Restart_needed ->
+      "air/OS's update starts when you restart: packages can be changed once \
+       it has."
+  | Some Did_not_start ->
+      "air/OS's update did not start: see what to do in Updates before \
+       changing packages."
+  | Some Cut_short ->
+      "Installing air/OS's update was cut short: see what to do in Updates \
+       before changing packages."
+  | Some Older ->
+      "An older version of air/OS runs: packages can be changed once it is the \
+       current one, in Updates."
+  | Some Current | None -> ""
+
 (* Whether the version that runs is not the one that is installed: a package
    would be changed in the other. *)
 let unsettled m =

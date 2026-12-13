@@ -400,8 +400,9 @@ let newer ?paused c =
   at ?paused Current c;
   c.found <- Ok (Newer release)
 
+(* Updates counts what air/OS waits for. *)
 let system_page t =
-  Headless.select t "Updates";
+  Headless.select t "Updates (1)";
   Headless.settle t;
   shows t {|"air/OS"|};
   Headless.press t "air/OS";
@@ -414,6 +415,15 @@ let start_update t =
   Headless.settle t;
   Headless.press t "Update";
   Headless.settle t
+
+let waits_for_restart =
+  test "a restart to finish keeps packages as they are, and says why"
+    ~with_:(at Restart_needed) (fun t c ->
+      shows t "Updates (1)";
+      opened t "wifi";
+      shows t {|button "Uninstall" disabled|};
+      shows t "air/OS's update starts when you restart";
+      did t c [])
 
 let queued_is_blocked =
   test "nor what waited for an update to install" ~with_:newer (fun t c ->
@@ -1054,6 +1064,7 @@ let () =
           remix_unticked;
           remix_still;
           update_between_files;
+          waits_for_restart;
           all_grouped;
           repository_bare;
           repository_none;
