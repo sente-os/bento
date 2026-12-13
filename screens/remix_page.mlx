@@ -252,7 +252,7 @@ let can_undo t r =
   | Ok c -> not (Remixes.is_unchanged c)
   | Error _ -> false
 
-(* Asked first: the button stands where Undo's was a moment before. *)
+(* Asked first, as nothing undoes it. *)
 let ask_and_delete t (r : Remix.t) =
   App.fork (fun () ->
       let text =
@@ -492,7 +492,7 @@ let shelf t ~title ~items ~on_choose =
   </Show>
 
 (* The page of the remix named by [opened], as a package's. *)
-let page t ~can_edit ~opened ~on_edit =
+let page t ~opened =
   let remix = R.create_memo (fun () -> Option.bind (R.get opened) (find t)) in
   let field f = Option.fold ~none:"" ~some:f (R.get remix) in
   let items of_ = Option.fold ~none:[] ~some:of_ (R.get remix) in
@@ -585,45 +585,15 @@ let page t ~can_edit ~opened ~on_edit =
                 (List.length (chosen t r (every r)))
                 n)
   in
+  (* As a package's page: what it is for under its name, alone, as Edit,
+     Share and Delete are seldom wanted, and in the Remix menu. *)
   let actions =
     <Row>
-      (* Undone first: what it changed is known only while it is here. *)
-      <Show
-        when_=(is (fun r ->
-                   match changed t r with
-                   | Ok c -> Remixes.is_unchanged c
-                   | Error _ -> true))>
-        (fun () ->
-          <Button
-            enabled=(idle ())
-            on_click=(fun () -> Option.iter (ask_and_delete t) (R.get remix))>
-            "Delete"
-          </Button>)
-      </Show>
-      <Show
-        when_=(is (fun r ->
-                   List.is_empty r.unsupported
-                   &&
-                   match changed t r with
-                   | Ok c -> Remixes.is_unchanged c
-                   | Error _ -> false))>
-        (fun () ->
-          <Button
-            enabled=(idle () && can_edit ())
-            on_click=(fun () ->
-                       Option.iter
-                         (fun (r : Remix.t) -> on_edit r.id)
-                         (R.get remix))>
-            "Edit"
-          </Button>)
-      </Show>
       <Button
-        enabled=(is (fun r -> List.is_empty r.unsupported))
-        on_click=(fun () ->
-                   Option.iter
-                     (fun r -> ignore (share t r : bool))
-                     (R.get remix))>
-        "Share…"
+        enabled=(idle ()
+                && is (fun r -> not (List.is_empty (chosen t r (every r)))))
+        on_click=(fun () -> Option.iter (apply t) (R.get remix))>
+        "Apply remix"
       </Button>
       <Show when_=(is (can_undo t))>
         (fun () ->
@@ -633,15 +603,13 @@ let page t ~can_edit ~opened ~on_edit =
             "Undo remix"
           </Button>)
       </Show>
-      (* What the page is for, so the window's default. *)
-      <Button
-        default=true
-        enabled=(idle ()
-                && is (fun r -> not (List.is_empty (chosen t r (every r)))))
-        on_click=(fun () -> Option.iter (apply t) (R.get remix))>
-        "Apply remix"
-      </Button>
+      <Glue />
     </Row>
+  in
+  let text =
+    <Column spacing=No_spacing>
+      <Heading>(field (fun r -> r.name))</Heading> <Label>(line ())</Label>
+    </Column>
   in
   <Scroll document=false border=false>
     <Show when_=(Option.is_some (preview ()))>
@@ -651,10 +619,14 @@ let page t ~can_edit ~opened ~on_edit =
           (field (fun r -> r.name))
         </Banner>)
     </Show>
-    (Header.section
-       ~icon:(fun () -> Option.fold ~none:icon ~some:(icon_of t) (R.get remix))
-       ~name:(fun () -> field (fun r -> r.name))
-       ~line ~actions)
+    <Column>
+      (Header.make
+         ~icon:(fun () ->
+           Option.fold ~none:icon ~some:(icon_of t) (R.get remix))
+         ~text ())
+      actions
+      <Separator />
+    </Column>
     <For key=Fun.id each=(parts ())>
       (fun part ->
         match R.get part with
@@ -674,6 +646,38 @@ let page t ~can_edit ~opened ~on_edit =
             </Paragraph>)
     </For>
   </Scroll>
+
+(* What is done to the remix whose page is shown, seldom: in a menu, as a
+   package's Install and Uninstall are in Package. *)
+let menu t ~can_edit ~opened ~on_edit =
+  let remix () = Option.bind (R.get opened) (find t) in
+  let idle () = Option.is_none (R.get t.working) in
+  let is f = Option.fold ~none:false ~some:f (remix ()) in
+  let unchanged r =
+    match changed t r with Ok c -> Remixes.is_unchanged c | Error _ -> false
+  in
+  let known (r : Remix.t) = List.is_empty r.unsupported in
+  <Menu title="Remix">
+    <Menu.Item
+      enabled=(idle () && can_edit () && is known)
+      on_click=(fun () ->
+                 Option.iter (fun (r : Remix.t) -> on_edit r.id) (remix ()))>
+      "Edit…"
+    </Menu.Item>
+    <Menu.Item
+      enabled=(is known)
+      on_click=(fun () ->
+                   Option.iter (fun r -> ignore (share t r : bool)) (remix ()))>
+      "Share…"
+    </Menu.Item>
+    <Menu.Separator />
+    (* Undone first: what it changed is known only while it is kept. *)
+    <Menu.Item
+      enabled=(idle () && is unchanged)
+      on_click=(fun () -> Option.iter (ask_and_delete t) (remix ()))>
+      "Delete…"
+    </Menu.Item>
+  </Menu>
 
 (* A remix as its maker wants a system to be: what it installs and what it
    uninstalls, each found by search and ticked. *)

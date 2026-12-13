@@ -592,7 +592,7 @@ let remix_round =
       Headless.press t "Apply remix";
       did t c [ "install zip"; "save nano"; "uninstall nano" ];
       shows t "Undo remix";
-      hides t {|button "Delete"|};
+      shows t {|item "Delete…" disabled|};
       shows t {|button "Apply remix" disabled|};
       Headless.press t "Undo remix";
       did t c
@@ -605,7 +605,7 @@ let remix_round =
           "uninstall zip";
         ];
       hides t "Undo remix";
-      shows t {|button "Delete"|})
+      hides t {|item "Delete…" disabled|})
 
 let remix_left_out =
   test "what is left out is not changed" ~with_:with_offer (fun t c ->
@@ -660,7 +660,7 @@ let making t =
 (* The remix's page names what it holds, as the window it is edited in does:
    the main window shows another page, so that a press finds the window's. *)
 let edit t =
-  Headless.press t "Edit";
+  Headless.press t "Edit…";
   Headless.settle t;
   Headless.select t "Updates";
   Headless.settle t
@@ -688,7 +688,7 @@ let made c =
 let saved t c =
   finish t;
   Headless.press t "Save";
-  shows t "Delete";
+  shows t "Apply remix";
   match made c with Some r -> r | None -> Alcotest.fail "not kept"
 
 let installs (r : Remix.t) =
@@ -871,7 +871,7 @@ let remix_edit_left =
       hides t "Edit remix";
       Headless.press t "Back";
       Headless.settle t;
-      shows t "Delete";
+      shows t "Apply remix";
       shows t {|heading "My remix"|};
       edit t;
       finish t;
@@ -904,13 +904,13 @@ let remix_edited_others =
 let remix_deleted =
   test "deleted, it has no page" (fun t _c ->
       opens t remix;
-      Headless.press t "Delete";
+      Headless.press t "Delete…";
       Headless.settle t;
       shows t "Delete “Ada's”?";
       Headless.press t "Cancel";
       Headless.settle t;
       shows t "Apply remix";
-      Headless.press t "Delete";
+      Headless.press t "Delete…";
       Headless.settle t;
       Headless.press t "Delete remix";
       hides t "Apply remix";
