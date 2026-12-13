@@ -139,9 +139,12 @@ let restart () = uncancelled (to_end restart_raw)
 
 type settings = { check_daily : bool; versions_to_keep : int }
 
+(* Off air/OS there is no engine to ask: its defaults, which nothing uses. *)
 let settings () =
-  let check_daily, versions_to_keep = settings_raw () in
-  { check_daily; versions_to_keep }
+  if not on_airos then { check_daily = false; versions_to_keep = 2 }
+  else
+    let check_daily, versions_to_keep = settings_raw () in
+    { check_daily; versions_to_keep }
 
 let set_settings s =
   uncancelled (set_settings_raw s.check_daily s.versions_to_keep)
