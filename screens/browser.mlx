@@ -1564,11 +1564,15 @@ let make (computer : Computer.t) ~repositories ~entries () =
       />
     </Frame>
   in
+  (* A window is no wider than its toolbar, as Settings': this room, which
+     grows so far and no further, keeps a page's parts from drifting apart
+     on a wide screen, at four cards abreast. *)
+  let room = <Frame width=(At_most 60.)><Glue /></Frame> in
   let toolbar =
     <Navigator>
       <Navigator.Back enabled=(has behind ()) on_click=back />
       <Navigator.Forward enabled=(has ahead ()) on_click=forward />
-      <Glue />
+      room
       (* Remixes list no packages of their own. *)
       <Checkbox
         enabled=(match R.get place with
