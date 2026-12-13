@@ -82,23 +82,6 @@ let newer m =
       None
   | (Not_yet | Looking | Newest _ | Failed _), _ -> None
 
-(* Why packages wait, while they do: what to do first, in words. *)
-let unsettled_text m =
-  match condition m with
-  | Some V.Restart_needed ->
-      "air/OS's update starts when you restart: packages can be changed once \
-       it has."
-  | Some Did_not_start ->
-      "air/OS's update did not start: see what to do in Updates before \
-       changing packages."
-  | Some Cut_short ->
-      "Installing air/OS's update was cut short: see what to do in Updates \
-       before changing packages."
-  | Some Older ->
-      "An older version of air/OS runs: packages can be changed once it is the \
-       current one, in Updates."
-  | Some Current | None -> ""
-
 (* Whether the version that runs is not the one that is installed: a package
    would be changed in the other. *)
 let unsettled m =
@@ -183,6 +166,40 @@ let install m (r : S.release) =
       | Error (`System_update _ as e) -> Error e)
 
 let restart m = in_turn m (Changing "Restarting…") m.computer.restart
+
+(* Asked of a change of packages while air/OS waits: why it cannot be
+   made, and the way on, from a fiber of its own as an alert is. *)
+let warn_unsettled m =
+  let text what = what ^ " Packages can be changed once it has." in
+  match condition m with
+  | Some V.Restart_needed ->
+      if
+        Dialog.alert ~kind:Warning
+          ~text:(text "air/OS's update starts when you restart.")
+          ~buttons:[ ("Cancel", false); ("Restart", true) ]
+          ()
+      then restart m
+  | Some Did_not_start ->
+      Dialog.alert ~kind:Warning
+        ~text:(text "air/OS's update did not start: see what to do in Updates.")
+        ~buttons:[ ("OK", ()) ]
+        ()
+  | Some Cut_short ->
+      Dialog.alert ~kind:Warning
+        ~text:
+          (text
+             "Installing air/OS's update was cut short: see what to do in \
+              Updates.")
+        ~buttons:[ ("OK", ()) ]
+        ()
+  | Some Older ->
+      Dialog.alert ~kind:Warning
+        ~text:
+          (text
+             "An older version of air/OS runs: choose which to keep in Updates.")
+        ~buttons:[ ("OK", ()) ]
+        ()
+  | Some Current | None -> ()
 
 (* What takes a restart to do, and the restart. *)
 let then_restart m doing f =

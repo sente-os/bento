@@ -379,12 +379,25 @@ let system ?(paused = false) condition : S.system =
 let at ?paused condition c = c.system <- Some (system ?paused condition)
 
 let blocked_until_restart =
-  test "nothing changes while air/OS waits for a restart"
+  test "nothing changes while air/OS waits for a restart, and says why"
     ~with_:(at Restart_needed) (fun t c ->
+      shows t "Updates (1)";
       opened t "nano";
       Headless.press t "Uninstall";
-      shows t "air/OS has a change to finish first";
+      Headless.settle t;
+      shows t "air/OS's update starts when you restart";
+      Headless.press t "Cancel";
+      Headless.settle t;
+      hides t "air/OS's update starts when you restart";
       did t c [])
+
+let restarts_for_it =
+  test "and restarts from its alert" ~with_:(at Restart_needed) (fun t c ->
+      opened t "nano";
+      Headless.press t "Uninstall";
+      Headless.settle t;
+      Headless.press t "Restart";
+      did t c [ "restart" ])
 
 let release : S.release =
   {
@@ -416,15 +429,6 @@ let start_update t =
   Headless.press t "Update";
   Headless.settle t
 
-let waits_for_restart =
-  test "a restart to finish keeps packages as they are, and says why"
-    ~with_:(at Restart_needed) (fun t c ->
-      shows t "Updates (1)";
-      opened t "wifi";
-      shows t {|button "Uninstall" disabled|};
-      shows t "air/OS's update starts when you restart";
-      did t c [])
-
 let queued_is_blocked =
   test "nor what waited for an update to install" ~with_:newer (fun t c ->
       let installed, finish = Eio.Promise.create () in
@@ -439,7 +443,7 @@ let queued_is_blocked =
       shows t "Waiting for another change to finish";
       at Restart_needed c;
       Eio.Promise.resolve finish ();
-      shows t "air/OS has a change to finish first";
+      shows t "air/OS's update starts when you restart";
       did t c [ "install new" ])
 
 let update_between_files =
@@ -1064,7 +1068,6 @@ let () =
           remix_unticked;
           remix_still;
           update_between_files;
-          waits_for_restart;
           all_grouped;
           repository_bare;
           repository_none;
@@ -1084,6 +1087,7 @@ let () =
       ( "air/OS",
         [
           blocked_until_restart;
+          restarts_for_it;
           queued_is_blocked;
           update_paused;
           update_fails;
