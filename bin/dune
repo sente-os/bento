@@ -1,9 +1,9 @@
 (executable
  (name bento)
  (modules bento)
- (libraries guitype bento_screens package_kit eio eio_main))
+ (libraries guitype bento_screens package_kit eio eio_main logs))
 
 (executable
  (name system_check)
  (modules system_check)
- (libraries system_update))
+ (libraries guitype system_update logs))

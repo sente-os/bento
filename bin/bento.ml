@@ -1,5 +1,9 @@
 (* The program: Bento's window, on this computer. *)
 
+let src = Logs.Src.create "bento" ~doc:"Bento, the program"
+
+module L = (val Logs.src_log src : Logs.LOG)
+
 (* Bento was Software: what it kept comes along, once, each thing that Bento
    has not made yet. *)
 let keep_software_files () =
@@ -13,7 +17,8 @@ let keep_software_files () =
         match Sys.rename before after with
         | () -> ()
         | exception Sys_error why ->
-            prerr_endline ("Software's files could not become Bento's: " ^ why))
+            L.warn (fun m ->
+                m "Software's %s could not become Bento's: %s" before why))
     [
       (settings, " settings"); (data, ""); ("/boot/system/non-packaged/data", "");
     ]
@@ -28,11 +33,12 @@ let install_file_type () =
   with
   | Ok () -> ()
   | Error e ->
-      prerr_endline
-        ("Bento could not install its file type: "
-        ^ Guitype.Haiku.error_to_string e)
+      L.warn (fun m ->
+          m "Bento could not install the Remix file type: %s"
+            (Guitype.Haiku.error_to_string e))
 
 let () =
+  Guitype.Log.setup ();
   keep_software_files ();
   Eio_main.run @@ fun env ->
   let computer =
@@ -62,5 +68,5 @@ let () =
   match result with
   | Ok () -> ()
   | Error message ->
-      prerr_endline message;
+      L.err (fun m -> m "Bento could not start: %s" message);
       exit 1
