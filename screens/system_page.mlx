@@ -477,27 +477,36 @@ let page m =
       </Show>
       <Row spacing=(Ems 2.5)>
         <Column>
-          <Paragraph>(explanation m)</Paragraph>
+          (* One paragraph of the parts there are, as an empty one would
+             still take a line. *)
           <Paragraph>
-            (match (explanation m, newer m) with
-            | "", Some { notes = ""; _ } ->
-                "A new version of air/OS, in which only packages changed."
-            | "", Some _ -> "What's new in air/OS"
-            | _, None when not (String.equal (notes m) "") ->
-                "What's new in this version"
-            | "", None -> "The system this computer runs."
-            | _, (Some _ | None) -> "")
-          </Paragraph>
-          <Paragraph>(notes m)</Paragraph>
-          (* Too long for the details beside, where it made a gap. *)
-          <Paragraph>
-            (release (fun r ->
-                 match r.packages with
-                 | [] -> ""
-                 | packages ->
-                     "Packages it changes: "
-                     ^ String.concat ", "
-                         (List.map (fun (p : S.package) -> p.name) packages)))
+            (String.concat "\n\n"
+               (List.filter
+                  (fun text -> not (String.equal text ""))
+                  [
+                    explanation m;
+                    (match (explanation m, newer m) with
+                    | "", Some { notes = ""; _ } ->
+                        "A new version of air/OS, in which only packages \
+                         changed."
+                    | "", Some _ -> "What's new in air/OS"
+                    | _, None when not (String.equal (notes m) "") ->
+                        "What's new in this version"
+                    | "", None -> "The system this computer runs."
+                    | _, (Some _ | None) -> "");
+                    notes m;
+                    (* Too long for the details beside, where it made a
+                       gap. *)
+                    release (fun r ->
+                        match r.packages with
+                        | [] -> ""
+                        | packages ->
+                            "Packages it changes: "
+                            ^ String.concat ", "
+                                (List.map
+                                   (fun (p : S.package) -> p.name)
+                                   packages));
+                  ]))
           </Paragraph>
           <Glue />
         </Column>
