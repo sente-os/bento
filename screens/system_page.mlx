@@ -489,6 +489,16 @@ let page m =
             | _, (Some _ | None) -> "")
           </Paragraph>
           <Paragraph>(notes m)</Paragraph>
+          (* Too long for the details beside, where it made a gap. *)
+          <Paragraph>
+            (release (fun r ->
+                 match r.packages with
+                 | [] -> ""
+                 | packages ->
+                     "Packages it changes: "
+                     ^ String.concat ", "
+                         (List.map (fun (p : S.package) -> p.name) packages)))
+          </Paragraph>
           <Glue />
         </Column>
         <Column>
@@ -499,11 +509,6 @@ let page m =
             </Details.Item>
             <Details.Item name="Download">
               (release (fun r -> r.download))
-            </Details.Item>
-            <Details.Item name="Packages">
-              (release (fun r ->
-                   String.concat ", "
-                     (List.map (fun (p : S.package) -> p.name) r.packages)))
             </Details.Item>
             <Details.Item name="Revision">
               (Option.fold ~none:""
@@ -544,7 +549,10 @@ let page m =
           <Column>
             <Heading>"Older versions"</Heading>
             <For
-              layout=(Grid 18.) most_columns=3 key=(fun (v : V.t) -> v.state) each=(older m)>
+              layout=(Grid 18.)
+              most_columns=3
+              key=(fun (v : V.t) -> v.state)
+              each=(older m)>
               (fun version ->
                 let v () = (R.get version : V.t) in
                 <Tile icon on_click=(fun () -> use m (v ()))>

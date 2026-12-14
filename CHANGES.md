@@ -5,6 +5,8 @@
 - Built on guitype 0.5.
 - An app's categories, icon and screenshots come from depot servers, as
   HaikuDepot's do: Haiku's for HaikuPorts, and pkg.getsente.io for ours.
+- The packages an update of air/OS changes are listed under its notes, not
+  in a long column beside them.
 
 ## 0.1.0 (2026-12-13)
 
