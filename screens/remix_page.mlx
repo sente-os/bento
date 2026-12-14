@@ -1030,6 +1030,7 @@ let maker t ~editing ~on_made ~on_cancel =
   in
   <Window
     size=(60., 42.)
+    document=true
     margin=No_spacing
     title=(if is_edited () then "Edit remix" else "Make a remix")
     toolbar=(<Navigator>bar_height <Glue /> search</Navigator>)
