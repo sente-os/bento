@@ -548,9 +548,9 @@ let page t ~can_edit ~opened ~on_edit =
     match changed t r with Ok c -> Remixes.is_unchanged c | Error _ -> false
   in
   let known (r : Remix.t) = List.is_empty r.unsupported in
-  (* What is done to the remix, seldom: in a row of its own under the
-     header, whose width it would otherwise hold the window to. *)
-  let tools =
+  (* As every section's, at the right of its name: what is done to the
+     remix, then, apart and last, what the page is for. *)
+  let actions =
     <Row>
       <Button
         enabled=(idle () && can_edit () && is known)
@@ -572,12 +572,6 @@ let page t ~can_edit ~opened ~on_edit =
         on_click=(fun () -> Option.iter (ask_and_delete t) (R.get remix))>
         "Delete…"
       </Button>
-      <Glue />
-    </Row>
-  in
-  (* As every section's, at the right of its name: what the page is for. *)
-  let actions =
-    <Row>
       <Show when_=(is (can_undo t))>
         (fun () ->
           <Button
@@ -606,7 +600,6 @@ let page t ~can_edit ~opened ~on_edit =
        ~icon:(fun () -> Option.fold ~none:icon ~some:(icon_of t) (R.get remix))
        ~name:(fun () -> field (fun r -> r.name))
        ~line ~actions)
-    tools
     <For key=Fun.id each=(parts ())>
       (fun part ->
         match R.get part with
