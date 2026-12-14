@@ -731,7 +731,7 @@ let remix_round =
       Headless.press t "Apply remix";
       did t c [ "install zip"; "save nano"; "uninstall nano" ];
       shows t "Undo remix";
-      shows t {|item "Delete…" disabled|};
+      shows t {|button "Delete…" disabled|};
       shows t {|button "Apply remix" disabled|};
       Headless.press t "Undo remix";
       did t c
@@ -744,7 +744,7 @@ let remix_round =
           "uninstall zip";
         ];
       hides t "Undo remix";
-      hides t {|item "Delete…" disabled|})
+      hides t {|button "Delete…" disabled|})
 
 let remix_left_out =
   test "what is left out is not changed" ~with_:with_offer (fun t c ->

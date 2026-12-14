@@ -1661,7 +1661,10 @@ let make (computer : Computer.t) ~repositories ~entries () =
     Remix_page.list_page remixes ~can_make ~on_open:show_remix
       ~on_choose:choose_remix ~on_make:(fun () -> make_remix None)
   in
-  let remix_page = Remix_page.page remixes ~opened:opened_remix in
+  let remix_page =
+    Remix_page.page remixes ~can_edit:can_make ~opened:opened_remix
+      ~on_edit:(fun id -> make_remix (Some id))
+  in
   let repositories_shown, set_repositories_shown = R.create_signal false in
   (* The Package menu acts on the package whose page is open, as its page's
      buttons do, and updates everything that can be. *)
@@ -1716,10 +1719,6 @@ let make (computer : Computer.t) ~repositories ~entries () =
       </Menu.Item>
     </Menu>
   in
-  let remix_menu =
-    Remix_page.menu remixes ~can_edit:can_make ~opened:opened_remix
-      ~on_edit:(fun id -> make_remix (Some id))
-  in
   (* No wider than three cards abreast get, as its grids say, which keeps a
      page's parts from drifting apart on a wide screen. *)
   <Window
@@ -1728,7 +1727,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
     margin=No_spacing
     toolbar
     shortcuts
-    menus=[ package_menu; remix_menu ]
+    menus=[ package_menu ]
     program_menu=[
                    <Menu.Item
                      on_click=(fun () -> R.set set_repositories_shown true)>

@@ -7,6 +7,8 @@
   HaikuDepot's do: Haiku's for HaikuPorts, and pkg.getsente.io for ours.
 - The packages an update of air/OS changes are listed under its notes, not
   in a long column beside them.
+- A remix is edited, shared and deleted from its page, which has buttons
+  for each, in place of the Remix menu.
 
 ## 0.1.0 (2026-12-13)
 

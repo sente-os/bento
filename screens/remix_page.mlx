@@ -443,7 +443,7 @@ let shelf t ~title ~items ~on_choose =
   </Show>
 
 (* The page of the remix named by [opened], as a package's. *)
-let page t ~opened =
+let page t ~can_edit ~opened ~on_edit =
   let remix = R.create_memo (fun () -> Option.bind (R.get opened) (find t)) in
   let field f = Option.fold ~none:"" ~some:f (R.get remix) in
   let items of_ = Option.fold ~none:[] ~some:of_ (R.get remix) in
@@ -544,8 +544,38 @@ let page t ~opened =
         if working () || chosen = to_do then left t r
         else Printf.sprintf "%d of %d changes chosen" chosen to_do)
   in
-  (* As every section's, at the right of its name: what the page is for
-     last; Edit, Share and Delete, seldom wanted, in the Remix menu. *)
+  let unchanged r =
+    match changed t r with Ok c -> Remixes.is_unchanged c | Error _ -> false
+  in
+  let known (r : Remix.t) = List.is_empty r.unsupported in
+  (* What is done to the remix, seldom: in a row of its own under the
+     header, whose width it would otherwise hold the window to. *)
+  let tools =
+    <Row>
+      <Button
+        enabled=(idle () && can_edit () && is known)
+        on_click=(fun () ->
+                   Option.iter (fun (r : Remix.t) -> on_edit r.id) (R.get remix))>
+        "Edit…"
+      </Button>
+      <Button
+        enabled=(is known)
+        on_click=(fun () ->
+                     Option.iter
+                       (fun r -> ignore (share t r : bool))
+                       (R.get remix))>
+        "Share…"
+      </Button>
+      (* Undone first: what it changed is known only while it is kept. *)
+      <Button
+        enabled=(idle () && is unchanged)
+        on_click=(fun () -> Option.iter (ask_and_delete t) (R.get remix))>
+        "Delete…"
+      </Button>
+      <Glue />
+    </Row>
+  in
+  (* As every section's, at the right of its name: what the page is for. *)
   let actions =
     <Row>
       <Show when_=(is (can_undo t))>
@@ -576,6 +606,7 @@ let page t ~opened =
        ~icon:(fun () -> Option.fold ~none:icon ~some:(icon_of t) (R.get remix))
        ~name:(fun () -> field (fun r -> r.name))
        ~line ~actions)
+    tools
     <For key=Fun.id each=(parts ())>
       (fun part ->
         match R.get part with
@@ -598,38 +629,6 @@ let page t ~opened =
             </Paragraph>)
     </For>
   </Scroll>
-
-(* What is done to the remix whose page is shown, seldom: in a menu, as a
-   package's Install and Uninstall are in Package. *)
-let menu t ~can_edit ~opened ~on_edit =
-  let remix () = Option.bind (R.get opened) (find t) in
-  let idle () = Option.is_none (R.get t.working) in
-  let is f = Option.fold ~none:false ~some:f (remix ()) in
-  let unchanged r =
-    match changed t r with Ok c -> Remixes.is_unchanged c | Error _ -> false
-  in
-  let known (r : Remix.t) = List.is_empty r.unsupported in
-  <Menu title="Remix">
-    <Menu.Item
-      enabled=(idle () && can_edit () && is known)
-      on_click=(fun () ->
-                 Option.iter (fun (r : Remix.t) -> on_edit r.id) (remix ()))>
-      "Edit…"
-    </Menu.Item>
-    <Menu.Item
-      enabled=(is known)
-      on_click=(fun () ->
-                   Option.iter (fun r -> ignore (share t r : bool)) (remix ()))>
-      "Share…"
-    </Menu.Item>
-    <Menu.Separator />
-    (* Undone first: what it changed is known only while it is kept. *)
-    <Menu.Item
-      enabled=(idle () && is unchanged)
-      on_click=(fun () -> Option.iter (ask_and_delete t) (remix ()))>
-      "Delete…"
-    </Menu.Item>
-  </Menu>
 
 (* A remix as its maker wants a system to be: what it installs and what it
    uninstalls, each found by search and ticked. *)
