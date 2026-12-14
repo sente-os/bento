@@ -91,7 +91,6 @@ let category_table =
     ("airimager", System);
     ("clipper", System);
     ("dockbert", System);
-    ("secrets", System);
     ("linuxvm", System);
     ("timesync", System);
     ("summit", Internet);
