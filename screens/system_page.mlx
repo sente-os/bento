@@ -544,7 +544,7 @@ let page m =
           <Column>
             <Heading>"Older versions"</Heading>
             <For
-              layout=(Grid 18.) key=(fun (v : V.t) -> v.state) each=(older m)>
+              layout=(Grid 18.) most_columns=3 key=(fun (v : V.t) -> v.state) each=(older m)>
               (fun version ->
                 let v () = (R.get version : V.t) in
                 <Tile icon on_click=(fun () -> use m (v ()))>
