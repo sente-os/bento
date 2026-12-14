@@ -488,7 +488,8 @@ module Update_shelf = struct
             <Glue />
           </Row>
           <For
-            layout=(Grid 18.) most_columns=3
+            layout=(Grid 18.)
+            most_columns=3
             key=(fun (e : C.entry) -> e.package.name)
             each=(entries ())>
             (fun entry ->
@@ -531,7 +532,8 @@ module Shelf = struct
             (fun () -> <Heading>(R.get title)</Heading>)
           </Show>
           <For
-            layout=(Grid 18.) most_columns=3
+            layout=(Grid 18.)
+            most_columns=3
             key=(fun (e : C.entry) -> e.package.name)
             each=(R.get entries)>
             (fun entry ->

@@ -320,7 +320,8 @@ let list_page t ~can_make ~on_open ~on_choose ~on_make =
          "Share what you made of your system, or try what others did")
        ~actions)
     <For
-      layout=(Grid 18.) most_columns=3
+      layout=(Grid 18.)
+      most_columns=3
       key=(fun (r : Remix.t) -> r.id)
       each=(List.filter
               (fun (r : Remix.t) ->
@@ -431,7 +432,11 @@ let shelf t ~title ~items ~on_choose =
           </Heading>
           <Glue />
         </Row>
-        <For layout=(Grid 18.) most_columns=3 key=(fun c -> c.key) each=(R.get shown)>
+        <For
+          layout=(Grid 18.)
+          most_columns=3
+          key=(fun c -> c.key)
+          each=(R.get shown)>
           (fun choice -> card t ~on_choose choice)
         </For>
       </Column>)
