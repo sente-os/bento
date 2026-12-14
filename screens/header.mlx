@@ -5,13 +5,14 @@ let background = "/boot/system/data/Bento/background.jpg"
 
 (* What heads a page: its icon, with its lines of text in the middle of the
    icon's height, which they would otherwise be spread over; and what is done
-   there at the right. *)
+   there at the right, or under them in a window too narrow for both, which
+   is then as narrow as one card. *)
 let make ~icon ~text ?actions () =
   let icon = <Icon size=64. source=(icon ()) /> in
   let text = <Column spacing=No_spacing><Glue /> text <Glue /></Column> in
   match actions with
   | None -> <Row>icon text</Row>
-  | Some actions -> <Row>icon text <Glue /> actions</Row>
+  | Some actions -> <Wrap><Row>icon text</Row> actions</Wrap>
 
 (* A section's: its name and a line on it, apart from what follows. The
    line is cut short in a narrow window, which it would otherwise keep from

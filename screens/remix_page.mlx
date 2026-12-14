@@ -307,10 +307,10 @@ let said (r : Remix.t) =
 (* Every remix, as a tile. *)
 let list_page t ~can_make ~on_open ~on_choose ~on_make =
   let actions =
-    <Row>
+    <Wrap>
       <Button on_click=on_choose>"Open…"</Button>
       <Button enabled=(can_make ()) on_click=on_make>"Make a remix…"</Button>
-    </Row>
+    </Wrap>
   in
   <Scroll document=false border=false>
     (Header.section
@@ -551,7 +551,7 @@ let page t ~can_edit ~opened ~on_edit =
   (* As every section's, at the right of its name: what is done to the
      remix, then, apart and last, what the page is for. *)
   let actions =
-    <Row>
+    <Wrap>
       <Button
         enabled=(idle () && can_edit () && is known)
         on_click=(fun () ->
@@ -586,7 +586,7 @@ let page t ~can_edit ~opened ~on_edit =
         on_click=(fun () -> Option.iter (apply t) (R.get remix))>
         "Apply remix"
       </Button>
-    </Row>
+    </Wrap>
   in
   <Scroll document=false border=false>
     <Show when_=(Option.is_some (preview ()))>

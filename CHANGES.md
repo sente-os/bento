@@ -11,6 +11,9 @@
   for each, in place of the Remix menu.
 - The window keeps its size whichever page is shown, and its size and place
   between runs, even when Bento was stopped without closing it.
+- The window narrows to one column of cards: what a page's heading has
+  beside it, its buttons or a package's details, goes under it when there
+  is no room.
 
 ## 0.1.0 (2026-12-13)
 

@@ -1056,53 +1056,55 @@ let package_page m ~opened =
     </Banner>
     <Column margin=Window_spacing spacing=(Ems 1.)>
       (* As every section's head: what it is at the left, and what can be
-         done with it at the right, then how that is going. *)
-      <Row>
-        <Label>(summary ())</Label>
-        <Glue />
-        <Label>
-          (match task () with
-          | Some { change; stage } -> stage_text change stage
-          | None -> "")
-        </Label>
-        <Show when_=(doable ())>
-          (fun () ->
-            <Row>
-              <Show when_=(openable ())>
-                (fun () ->
-                  <Button
-                    enabled=(Option.is_none (task ()))
-                    on_click=(fun () -> Option.iter open_app (R.get entry))>
-                    "Open"
-                  </Button>)
-              </Show>
-              <Show when_=(not (installed ()))>
-                (fun () ->
-                  <Button
-                    enabled=(Option.is_none (task ()))
-                    on_click=(fun () -> request m Install [ name () ])>
-                    "Install"
-                  </Button>)
-              </Show>
-              <Show when_=(updatable ())>
-                (fun () ->
-                  <Button
-                    enabled=(Option.is_none (task ()))
-                    on_click=(fun () -> request m Update [ name () ])>
-                    "Update"
-                  </Button>)
-              </Show>
-              <Show when_=(removable ())>
-                (fun () ->
-                  <Button
-                    enabled=(Option.is_none (task ()))
-                    on_click=(fun () -> request m Uninstall [ name () ])>
-                    "Uninstall"
-                  </Button>)
-              </Show>
-            </Row>)
-        </Show>
-      </Row>
+         done with it at the right, or under it in a narrow window, then how
+         that is going. *)
+      <Wrap>
+        <Label truncate=true>(summary ())</Label>
+        <Row>
+          <Label>
+            (match task () with
+            | Some { change; stage } -> stage_text change stage
+            | None -> "")
+          </Label>
+          <Show when_=(doable ())>
+            (fun () ->
+              <Row>
+                <Show when_=(openable ())>
+                  (fun () ->
+                    <Button
+                      enabled=(Option.is_none (task ()))
+                      on_click=(fun () -> Option.iter open_app (R.get entry))>
+                      "Open"
+                    </Button>)
+                </Show>
+                <Show when_=(not (installed ()))>
+                  (fun () ->
+                    <Button
+                      enabled=(Option.is_none (task ()))
+                      on_click=(fun () -> request m Install [ name () ])>
+                      "Install"
+                    </Button>)
+                </Show>
+                <Show when_=(updatable ())>
+                  (fun () ->
+                    <Button
+                      enabled=(Option.is_none (task ()))
+                      on_click=(fun () -> request m Update [ name () ])>
+                      "Update"
+                    </Button>)
+                </Show>
+                <Show when_=(removable ())>
+                  (fun () ->
+                    <Button
+                      enabled=(Option.is_none (task ()))
+                      on_click=(fun () -> request m Uninstall [ name () ])>
+                      "Uninstall"
+                    </Button>)
+                </Show>
+              </Row>)
+          </Show>
+        </Row>
+      </Wrap>
       <Separator />
       <Show when_=(downloading ())>
         (fun () ->
@@ -1123,11 +1125,12 @@ let package_page m ~opened =
                (Names.find_opt (name ()) (R.get m.failures)))
           </Paragraph>)
       </Show>
-      (* The description beside the details, as Games' game page. *)
-      <Row spacing=(Ems 2.5)>
+      (* The description beside the details, as Games' game page, and above
+         them in a narrow window. *)
+      <Wrap spacing=(Ems 2.5)>
         <Column>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
-          <Label>
+          <Label truncate=true>
             (field (fun e ->
                  match e.package.urls with url :: _ -> url | [] -> ""))
           </Label>
@@ -1158,7 +1161,7 @@ let package_page m ~opened =
                  | Saved -> "Not offered; a copy is kept"))
           </Details.Item>
         </Details>
-      </Row>
+      </Wrap>
       <Gallery title=(field title) files=(R.get pictures).screenshots />
     </Column>
   </Scroll>
