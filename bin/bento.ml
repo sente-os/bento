@@ -23,20 +23,6 @@ let keep_software_files () =
       (settings, " settings"); (data, ""); ("/boot/system/non-packaged/data", "");
     ]
 
-(* Its rule is the name of a zip's first entry (Remix.to_string). *)
-let install_file_type () =
-  match
-    Guitype.Haiku.File_type.install "application/x-vnd.sente-remix"
-      ~description:"Remix" ~long_description:"A system to apply with Bento"
-      ~app:"application/x-vnd.sente-bento" ~rule:{|1.0 [30] ("remix.json")|}
-      ~attributes:[] ()
-  with
-  | Ok () -> ()
-  | Error e ->
-      L.warn (fun m ->
-          m "Bento could not install the Remix file type: %s"
-            (Guitype.Haiku.error_to_string e))
-
 let () =
   Guitype.Log.setup ();
   keep_software_files ();
@@ -59,7 +45,6 @@ let () =
         in
         match
           Guitype.App.run ~id:"application/x-vnd.sente-bento" ~about (fun () ->
-              install_file_type ();
               Bento_screens.Browser.make computer ~repositories ~entries ())
         with
         | Ok () -> Ok ()

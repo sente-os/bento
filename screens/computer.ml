@@ -33,23 +33,8 @@ type system = {
   set_settings : S.settings -> (unit, S.error) result;
 }
 
-type remixes = {
-  add : string -> (Remix.t, Remixes.error) result;
-  save : string -> Remix.t -> (unit, Remixes.error) result;
-  new_id : unit -> string;
-  all : unit -> Remix.t list;
-  delete : Remix.t -> (unit, Remixes.error) result;
-  icon : Remix.t -> string option;
-  preview : Remix.t -> string option;
-  is_mine : Remix.t -> bool;
-  keep : Remix.t -> (unit, Remixes.error) result;
-  changed : Remix.t -> (Remixes.changed, Remixes.error) result;
-  set_changed : Remix.t -> Remixes.changed -> (unit, Remixes.error) result;
-}
-
 type t = {
   packages : packages;
-  remixes : remixes;
   system : system;
   flag :
     string ->
@@ -95,42 +80,8 @@ let save names =
   Eio_unix.run_in_systhread (fun () ->
       Saved.save ~folder:copies ~installed:installed_files names)
 
-let remix_type = "application/x-vnd.sente-remix"
-
-let new_id () =
-  let bytes =
-    In_channel.with_open_bin "/dev/urandom" (fun random ->
-        Option.value (In_channel.really_input_string random 16) ~default:"")
-  in
-  String.concat ""
-    (List.map
-       (fun c -> Printf.sprintf "%02x" (Char.code c))
-       (List.of_seq (String.to_seq bytes)))
-
 let this ~mono_clock =
-  let folder = Filename.concat (Guitype.Files.folder Data) "Bento/Remixes" in
   {
-    remixes =
-      {
-        add = Remixes.add ~folder;
-        save =
-          (fun path remix ->
-            Result.map
-              (fun () ->
-                (* Found out by its contents anyway. *)
-                match Guitype.Haiku.File_type.set ~type_:remix_type path with
-                | Ok () | Error _ -> ())
-              (Remixes.save path remix));
-        new_id;
-        all = (fun () -> Remixes.all ~folder);
-        delete = Remixes.delete ~folder;
-        icon = Remixes.icon ~folder;
-        preview = Remixes.preview ~folder;
-        is_mine = Remixes.is_mine ~folder;
-        keep = Remixes.keep ~folder;
-        changed = Remixes.changed ~folder;
-        set_changed = Remixes.set_changed ~folder;
-      };
     packages =
       {
         load;

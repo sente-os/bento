@@ -44,24 +44,8 @@ type system = {
 }
 (** {!System_update}. *)
 
-type remixes = {
-  add : string -> (Remix.t, Remixes.error) result;
-  save : string -> Remix.t -> (unit, Remixes.error) result;
-  new_id : unit -> string;  (** No other remix's. *)
-  all : unit -> Remix.t list;
-  delete : Remix.t -> (unit, Remixes.error) result;
-  icon : Remix.t -> string option;
-  preview : Remix.t -> string option;
-  is_mine : Remix.t -> bool;  (** Whether it was made here. *)
-  keep : Remix.t -> (unit, Remixes.error) result;
-  changed : Remix.t -> (Remixes.changed, Remixes.error) result;
-  set_changed : Remix.t -> Remixes.changed -> (unit, Remixes.error) result;
-}
-(** {!Remixes}. *)
-
 type t = {
   packages : packages;
-  remixes : remixes;
   system : system;
   flag :
     string ->

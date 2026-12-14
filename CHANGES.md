@@ -7,8 +7,8 @@
   HaikuDepot's do: Haiku's for HaikuPorts, and pkg.getsente.io for ours.
 - The packages an update of air/OS changes are listed under its notes, not
   in a long column beside them.
-- A remix is edited, shared and deleted from its page, which has buttons
-  for each, in place of the Remix menu.
+- Remixes are gone: Bento no longer makes, opens or applies them, and has
+  no Remixes section. Those already made are left where Bento kept them.
 - The window keeps its size whichever page is shown, and its size and place
   between runs, even when Bento was stopped without closing it.
 - The window narrows to one column of cards: what a page's heading has

@@ -4,14 +4,12 @@
   test_system_update
   test_decision
   test_saved
-  test_remix
   test_depot)
  (modules
   test_catalogue
   test_system_update
   test_decision
   test_saved
-  test_remix
   test_depot)
  (deps
   (glob_files samples/*))
@@ -21,7 +19,6 @@
   system_update
   decision
   saved
-  remix
   depot
   zipc
   alcotest
@@ -39,8 +36,6 @@
   depot
   package_kit
   saved
-  remix
-  remixes
   bento_screens
   system_update
   alcotest

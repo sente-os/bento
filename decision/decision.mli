@@ -13,11 +13,6 @@ val can_uninstall : string -> bool
     the computer does not start, nor Bento, which brings the rest back. What
     these need in turn is Package Kit's to find. *)
 
-val remix_can_uninstall : string -> bool
-(** Whether a remix may take the package of this name away: not what
-    {!can_uninstall} keeps, nor what a system is put right with, its network
-    above all, as a remix may be a stranger's. *)
-
 val removed : Package_kit.plan -> string list
 (** What a plan takes away for good: not what it replaces with another version.
 *)

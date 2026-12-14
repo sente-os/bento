@@ -26,7 +26,6 @@ depot/          what a store shows of them, from depot servers in HaikuDepot's
 net/            fetching, with Haiku's network kit
 decision/       whether a change goes on
 saved/          copies of what is uninstalled
-remix/          the .remix file; remixes/ those opened
 system_update/  air/OS's releases; engine/ is System Updater's, in C++
 views/          pictures, buttons and galleries its pages are made of
 screens/        the window, on any Computer
