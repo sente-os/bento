@@ -946,30 +946,38 @@ let results_page m ~query ~on_open =
   let kind k = R.create_memo (fun () -> of_kind k (R.get found)) in
   let apps = kind App and tools = kind Tool and others = kind Other in
   let headed () = several [ apps; tools; others ] in
-  <Scroll document=false border=false>
-    <Label>
-      (match List.length (R.get found) with
-      | 0 -> "Nothing found"
-      | 1 -> "1 package"
-      | n -> Printf.sprintf "%d packages" n)
-    </Label>
-    <Shelf model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
-    />
-    <Shelf
-      model=m
-      title="Command-line tools"
-      headed=(headed ())
-      entries=(R.get tools)
-      on_open
-    />
-    <Shelf
-      model=m
-      title="Other packages"
-      headed=(headed ())
-      entries=(R.get others)
-      on_open
-    />
-  </Scroll>
+  let count () = List.length (R.get found) in
+  let hint () =
+    Printf.sprintf "No package's name or summary has \u{201C}%s\u{201D} in it."
+      (String.trim (R.get query))
+  in
+  <Pages shown=(if count () = 0 then 1 else 0)>
+    <Scroll document=false border=false>
+      <Label>
+        (match count () with
+        | 1 -> "1 package"
+        | n -> Printf.sprintf "%d packages" n)
+      </Label>
+      <Shelf
+        model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
+      />
+      <Shelf
+        model=m
+        title="Command-line tools"
+        headed=(headed ())
+        entries=(R.get tools)
+        on_open
+      />
+      <Shelf
+        model=m
+        title="Other packages"
+        headed=(headed ())
+        entries=(R.get others)
+        on_open
+      />
+    </Scroll>
+    <Empty title="Nothing found" hint=(hint ()) />
+  </Pages>
 
 let kind_text : C.kind -> string = function
   | App -> "App"
