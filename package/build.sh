@@ -4,6 +4,7 @@ SUMMARY="Bento, which installs apps and tools from your repositories"
 DESCRIPTION="Finds what the configured repositories offer as you type, and \
 installs or uninstalls it with what it needs, as pkgman does: in the \
 background, one change at a time, while you browse."
+CATEGORIES="systemandutilities"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
