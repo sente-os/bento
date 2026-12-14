@@ -9,6 +9,8 @@
   in a long column beside them.
 - A remix is edited, shared and deleted from its page, which has buttons
   for each, in place of the Remix menu.
+- The window keeps its size whichever page is shown, and its size and place
+  between runs, even when Bento was stopped without closing it.
 
 ## 0.1.0 (2026-12-13)
 

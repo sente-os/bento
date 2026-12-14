@@ -11,9 +11,7 @@ let make ~icon ~text ?actions () =
   let text = <Column spacing=No_spacing><Glue /> text <Glue /></Column> in
   match actions with
   | None -> <Row>icon text</Row>
-  (* No glue before the actions: the text, which fills, takes the room,
-     where glue would share it and cut a line that fits. *)
-  | Some actions -> <Row>icon text actions</Row>
+  | Some actions -> <Row>icon text <Glue /> actions</Row>
 
 (* A section's: its name and a line on it, apart from what follows. The
    line is cut short in a narrow window, which it would otherwise keep from

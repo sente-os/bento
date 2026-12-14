@@ -815,7 +815,8 @@ let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
         | Idle, (Looked | Failed _), _ -> "Everything is up to date"
         | Idle, Not_yet, _ -> "Not checked yet")
       </Heading>
-      <Label>
+      (* Cut short in a narrow window, as every section's line. *)
+      <Label truncate=true>
         (match (waiting (), chosen_count ()) with
         | n, c when n > 0 && c < n ->
             Printf.sprintf "%d of %d chosen to update" c n
