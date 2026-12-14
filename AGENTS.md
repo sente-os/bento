@@ -21,6 +21,9 @@ They run on any system: what only Haiku has is stubs elsewhere
 package_kit/    Package Kit for OCaml: repositories, installed packages,
                 changes; Games keeps a copy
 catalogue/      what the repositories offer: merged, searched, categories
+depot/          what a store shows of them, from depot servers in HaikuDepot's
+                format: Haiku's and pkg.getsente.io
+net/            fetching, with Haiku's network kit
 decision/       whether a change goes on
 saved/          copies of what is uninstalled
 remix/          the .remix file; remixes/ those opened

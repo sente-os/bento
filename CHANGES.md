@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Built on guitype 0.5.
+- An app's categories, icon and screenshots come from depot servers, as
+  HaikuDepot's do: Haiku's for HaikuPorts, and pkg.getsente.io for ours.
 
 ## 0.1.0 (2026-12-13)
 

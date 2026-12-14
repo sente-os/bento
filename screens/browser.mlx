@@ -46,6 +46,10 @@ type model = {
   set_failures : failure Names.t R.setter;
   repositories : Package_kit.repository list R.accessor;
   set_repositories : Package_kit.repository list R.setter;
+  store : Depot.t R.accessor;
+  set_store : Depot.t R.setter;
+  fetched : int R.accessor;  (** Screenshots fetched, so a page shows them. *)
+  set_fetched : int R.setter;
   repository_status : repository_status R.accessor;
   set_repository_status : repository_status R.setter;
   look : look R.accessor;
@@ -60,6 +64,7 @@ let reload m =
   Result.map
     (fun (repositories, entries) ->
       R.set m.set_repositories repositories;
+      R.set m.set_store (m.computer.store repositories);
       R.set m.set_entries entries)
     (m.computer.load ())
 
@@ -263,7 +268,12 @@ let look_for_updates m =
   repository_work m ~doing:"Looking for updates…"
     ~on_failure:(fun why -> R.set m.set_look (Failed why))
     (fun () ->
-      match List.filter_map (refresh 4) (R.get m.repositories) with
+      let unreached = List.filter_map (refresh 4) (R.get m.repositories) in
+      (* What a store shows is no reason to stop: a page goes without. *)
+      List.iter
+        (fun why -> Logs.warn (fun f -> f "store data: %s" why))
+        (m.computer.fetch_store (R.get m.repositories));
+      match unreached with
       | [] ->
           R.set m.set_look Looked;
           Ok ()
@@ -347,7 +357,7 @@ let title e = match app_file e with Some file -> file | None -> C.title e
 
 (* The pictures of an entry its repository carries, where that is on this
    computer. *)
-let pictures m (e : C.entry) =
+let in_folder m (e : C.entry) =
   match e.source with
   | Local | Saved -> C.no_pictures
   | Repository name ->
@@ -358,6 +368,35 @@ let pictures m (e : C.entry) =
           Package_kit.local_folder r.base_url)
       |> Option.fold ~none:C.no_pictures ~some:(fun folder ->
           C.pictures ~folder e.package.name)
+
+let repository_of (e : C.entry) =
+  match e.source with Repository name -> Some name | Local | Saved -> None
+
+(* Else what the store shows of it, as fetched. *)
+let pictures m (e : C.entry) =
+  ignore (R.get m.fetched : int);
+  match in_folder m e with
+  | { icon = None; background = None; logo = None; screenshots = [] } ->
+      Depot.pictures (R.get m.store) ?repository:(repository_of e)
+        e.package.name
+  | found -> found
+
+(* A page's screenshots are fetched as it opens, as HaikuDepot's are. *)
+let fetch_screenshots m (e : C.entry) =
+  match
+    Depot.missing
+      (R.untrack (fun () -> R.get m.store))
+      ?repository:(repository_of e) e.package.name
+  with
+  | [] -> ()
+  | missing ->
+      App.fork (fun () ->
+          List.iter
+            (fun (url, file) ->
+              match m.computer.fetch ~url file with
+              | Ok () -> R.update m.set_fetched succ
+              | Error why -> Logs.warn (fun f -> f "store data: %s" why))
+            missing)
 
 (* An installed app's own icon, as Tracker shows it; another's from its
    repository, or else the system's for what it is. *)
@@ -551,7 +590,7 @@ let same_section a b =
   | (All | Installed | Updates | Remixes | Category _ | Tools), _ -> false
 
 let in_category category (e : C.entry) =
-  match C.category_of e.package.name with
+  match C.category e with
   | Some c -> same_section (Category c) (Category category)
   | None -> false
 
@@ -719,9 +758,7 @@ let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
      what is of no kind or category. *)
   let groups =
     R.create_memo (fun () ->
-        let in_none (e : C.entry) =
-          Option.is_none (C.category_of e.package.name)
-        in
+        let in_none (e : C.entry) = Option.is_none (C.category e) in
         List.filter
           (fun (_, entries) -> not (List.is_empty entries))
           (List.map
@@ -984,6 +1021,8 @@ let package_page m ~opened =
     | Some { stage = Waiting | Preparing | Checking | Applying; _ } | None ->
         false
   in
+  R.create_effect (fun () ->
+      Option.iter (fun (e : C.entry) -> fetch_screenshots m e) (R.get entry));
   let pictures =
     R.create_memo (fun () ->
         Option.fold ~none:C.no_pictures ~some:(pictures m) (R.get entry))
@@ -1358,6 +1397,10 @@ let same_place a b =
   | (Section _ | Results | Package _ | System | Remix _), _ -> false
 
 let make (computer : Computer.t) ~repositories ~entries () =
+  let store, set_store =
+    R.create_signal (computer.packages.store repositories)
+  in
+  let fetched, set_fetched = R.create_signal 0 in
   let entries, set_entries = R.create_signal entries in
   let repositories, set_repositories = R.create_signal repositories in
   let repository_status, set_repository_status = R.create_signal Idle in
@@ -1388,6 +1431,10 @@ let make (computer : Computer.t) ~repositories ~entries () =
       set_failures;
       repositories;
       set_repositories;
+      store;
+      set_store;
+      fetched;
+      set_fetched;
       repository_status;
       set_repository_status;
       look;

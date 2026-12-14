@@ -25,13 +25,6 @@ val kind_of : Package_kit.package -> kind
     and source packages ([_devel], [_debuginfo], [_source]) and the system's
     ([haiku], [haiku_*], [airos_*]) are [Other] whatever they provide. *)
 
-type entry = {
-  package : Package_kit.package;
-  source : source;
-  status : status;
-  kind : kind;
-}
-
 type category =
   | Audio
   | Business
@@ -47,16 +40,24 @@ type category =
       (** HaikuDepot's categories, which Haiku's depot server gives its
           packages. *)
 
+type entry = {
+  package : Package_kit.package;
+  source : source;
+  status : status;
+  kind : kind;
+  categories : category list;
+      (** HaikuDepot's, as a depot server gives them: the first is the one it is
+          filed under. *)
+}
+
 val categories : category list
 (** Every category, in HaikuDepot's order. *)
 
 val category_name : category -> string
 (** What a person reads: ["Internet & network"]. *)
 
-val category_of : string -> category option
-(** The category of the package of this name, for the apps and tools our
-    repositories offer; none for the rest. A stopgap until depot data gives each
-    package its categories. *)
+val category : entry -> category option
+(** The category an entry is filed under, its first. *)
 
 val app_name : Package_kit.package -> string option
 (** The name of the app a package installs, as its [app:] says, with spaces for
@@ -73,14 +74,16 @@ val title : entry -> string
     capital: ["Caesar iii"], ["Git"]. *)
 
 val make :
+  categories:(?repository:string -> string -> category list) ->
   compare:(string -> string -> int) ->
   repositories:Package_kit.repository list ->
   installed:Package_kit.package list ->
   saved:Package_kit.package list ->
   entry list
 (** The entries in order of name, versions ordered by [compare]
-    ([Package_kit.compare_versions]). A package offered by several repositories
-    is the first one's. *)
+    ([Package_kit.compare_versions]), each with the [categories] of its name,
+    and of its repository if it is one's. A package offered by several
+    repositories is the first one's. *)
 
 val own : string
 (** The name of Bento's own package. *)

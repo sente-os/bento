@@ -98,13 +98,24 @@ let save c names =
       c.saved <- List.filter (named names) c.installed @ c.saved;
       Ok ()
 
+(* Filed as a store would file them. *)
 let load c () =
   let repositories : P.repository list =
-    [ { name = "far"; base_url = "https://example.org"; packages = c.offered } ]
+    [
+      {
+        name = "far";
+        base_url = "https://example.org";
+        identifier = "far";
+        packages = c.offered;
+      };
+    ]
   in
   Ok
     ( repositories,
-      C.make ~compare:String.compare ~repositories ~installed:c.installed
+      C.make
+        ~categories:(fun ?repository:_ -> function
+          | "git" -> [ C.Development ] | "airos_lame" -> [ C.Audio ] | _ -> [])
+        ~compare:String.compare ~repositories ~installed:c.installed
         ~saved:c.saved )
 
 let does c what () =
@@ -125,6 +136,9 @@ let screens c ~wait : Bento_screens.Computer.t =
             | Some why -> Error (`Package_kit why)
             | None -> Ok url);
         remove_repository = (fun _name -> Ok ());
+        store = (fun _ -> Depot.empty);
+        fetch_store = (fun _ -> []);
+        fetch = (fun ~url _ -> Error (url ^ ": no network here"));
       };
     system =
       {

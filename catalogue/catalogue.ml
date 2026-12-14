@@ -26,13 +26,6 @@ let kind_of (p : P.package) =
   else if provides "cmd:" then Tool
   else Other
 
-type entry = {
-  package : P.package;
-  source : source;
-  status : status;
-  kind : kind;
-}
-
 type category =
   | Audio
   | Business
@@ -45,6 +38,14 @@ type category =
   | Science
   | System
   | Video
+
+type entry = {
+  package : P.package;
+  source : source;
+  status : status;
+  kind : kind;
+  categories : category list;
+}
 
 let categories =
   [
@@ -74,76 +75,7 @@ let category_name = function
   | System -> "System & utilities"
   | Video -> "Video"
 
-(* Until depot data names each package's categories, as Haiku's depot
-   server does, the apps and tools our two repositories offer. *)
-let category_table =
-  [
-    ("ditty", Audio);
-    ("amp", Audio);
-    ("cally", Productivity);
-    ("aircal", Productivity);
-    ("markdown", Productivity);
-    ("telly", Video);
-    ("airtime", Video);
-    ("airshot", Graphics);
-    ("spotty", System);
-    ("airtop", System);
-    ("airimager", System);
-    ("clipper", System);
-    ("dockbert", System);
-    ("linuxvm", System);
-    ("timesync", System);
-    ("summit", Internet);
-    ("rclone", Internet);
-    ("corsixth", Games);
-    ("ioquake3", Games);
-    ("openttd", Games);
-    ("cmake", Development);
-    ("nodejs22", Development);
-    ("postgresql18", Development);
-    ("docker_cli", Development);
-    ("games", Games);
-    ("julius", Games);
-    ("half_life", Games);
-    ("xash3d", Games);
-    ("binutils", Development);
-    ("gcc", Development);
-    ("make", Development);
-    ("m4", Development);
-    ("ocaml", Development);
-    ("dune", Development);
-    ("opam", Development);
-    ("git", Development);
-    ("pkgconf", Development);
-    ("patch", Development);
-    ("diffutils", Development);
-    ("python3.12", Development);
-    ("bash", System);
-    ("coreutils", System);
-    ("findutils", System);
-    ("grep", System);
-    ("sed", System);
-    ("gawk", System);
-    ("tar", System);
-    ("gzip", System);
-    ("bzip2", System);
-    ("xz", System);
-    ("zstd", System);
-    ("less", System);
-    ("nano", System);
-    ("bento", System);
-    ("userland_fs", System);
-    ("openssh", Internet);
-    ("smbfs", Internet);
-    ("wpa_supplicant", Internet);
-    ("airos_curl", Internet);
-    ("weather", Internet);
-    ("airos_lame", Audio);
-    ("rock5_ffmpeg", Video);
-    ("dav1d", Video);
-  ]
-
-let category_of name = List.assoc_opt name category_table
+let category e = match e.categories with c :: _ -> Some c | [] -> None
 
 let app_name (p : Package_kit.package) =
   List.find_map
@@ -197,7 +129,8 @@ let to_save ~is_local entries names =
 let is_installed e =
   match e.status with Installed _ | Updatable _ -> true | Available -> false
 
-let make ~compare ~repositories ~installed ~saved =
+let make ~(categories : ?repository:string -> string -> category list) ~compare
+    ~repositories ~installed ~saved =
   let versions = Hashtbl.create 256 in
   List.iter
     (fun (p : P.package) -> Hashtbl.replace versions p.name p.version)
@@ -221,6 +154,7 @@ let make ~compare ~repositories ~installed ~saved =
                 source = Repository r.name;
                 status = status_of p;
                 kind = kind_of p;
+                categories = categories ~repository:r.name p.name;
               })
         r.packages)
     repositories;
@@ -233,13 +167,20 @@ let make ~compare ~repositories ~installed ~saved =
             source = Local;
             status = Installed { version = p.version };
             kind = kind_of p;
+            categories = categories p.name;
           })
     installed;
   List.iter
     (fun (p : P.package) ->
       let offer () =
         Hashtbl.replace entries p.name
-          { package = p; source = Saved; status = Available; kind = kind_of p }
+          {
+            package = p;
+            source = Saved;
+            status = Available;
+            kind = kind_of p;
+            categories = categories p.name;
+          }
       in
       match Hashtbl.find_opt entries p.name with
       | None -> offer ()

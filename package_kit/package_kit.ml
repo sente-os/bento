@@ -9,7 +9,13 @@ type package = {
   licenses : string list;
 }
 
-type repository = { name : string; base_url : string; packages : package list }
+type repository = {
+  name : string;
+  base_url : string;
+  identifier : string;
+  packages : package list;
+}
+
 type error = [ `Package_kit of string ]
 
 let error_to_string (`Package_kit message) = "Package Kit: " ^ message

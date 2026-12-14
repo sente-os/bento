@@ -13,6 +13,9 @@ type packages = {
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
   remove_repository : string -> (unit, P.error) result;
+  store : P.repository list -> Depot.t;
+  fetch_store : P.repository list -> string list;
+  fetch : Depot.fetch;
 }
 
 type system = {
@@ -63,15 +66,21 @@ type t = {
 
 let copies = "/boot/system/non-packaged/data/Bento/Saved"
 let installed_files = "/boot/system/packages"
+let depot () = Filename.concat (Guitype.Files.folder Cache) "Bento/Depot"
+let store repositories = Depot.read ~folder:(depot ()) repositories
+
+let fetch_store repositories =
+  Depot.update ~fetch:Net.fetch ~folder:(depot ()) repositories
 
 let load () =
   match (P.repositories (), P.installed ()) with
   | Ok repositories, Ok installed ->
       let saved = P.files (Saved.files ~folder:copies) in
+      let store = store repositories in
       Ok
         ( repositories,
-          Catalogue.make ~compare:P.compare_versions ~repositories ~installed
-            ~saved )
+          Catalogue.make ~categories:(Depot.categories store)
+            ~compare:P.compare_versions ~repositories ~installed ~saved )
   | (Error _ as e), _ | _, (Error _ as e) -> e
 
 let change (change : P.change) names ~confirm ~on_progress =
@@ -130,6 +139,9 @@ let this ~mono_clock =
         refresh = P.refresh;
         add_repository = P.add_repository;
         remove_repository = P.remove_repository;
+        store;
+        fetch_store;
+        fetch = Net.fetch;
       };
     system =
       {

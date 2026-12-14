@@ -1,0 +1,44 @@
+(library
+ (name net)
+ (libraries eio.unix)
+ (foreign_archives net_toolkit)
+ (c_library_flags
+  (:include link_flags.sexp)))
+
+; Haiku's network kit. Elsewhere it is a stub that refuses a call, so the Mac
+; builds and lints all of it.
+
+(foreign_library
+ (archive_name net_toolkit)
+ (enabled_if
+  (= %{system} beos))
+ (language cxx)
+ (names net_stubs)
+ (flags
+  (:standard
+   -std=c++17
+   -Wall
+   -I/boot/system/develop/headers/private/netservices)))
+
+(foreign_library
+ (archive_name net_toolkit)
+ (enabled_if
+  (<> %{system} beos))
+ (language c)
+ (names elsewhere_stubs))
+
+(rule
+ (enabled_if
+  (= %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "(-lbnetapi -lnetservices -lshared -lnetwork -lbe -lstdc++)"))))
+
+(rule
+ (enabled_if
+  (<> %{system} beos))
+ (action
+  (with-stdout-to
+   link_flags.sexp
+   (echo "()"))))

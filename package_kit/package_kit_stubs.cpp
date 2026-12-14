@@ -36,7 +36,7 @@ struct Package {
 };
 
 struct Repository {
-  std::string name, base_url;
+  std::string name, base_url, identifier;
   std::vector<Package> packages;
 };
 
@@ -130,15 +130,18 @@ value package_list(const std::vector<Package>& packages) {
 value repository_list(const std::vector<Repository>& repositories) {
   CAMLparam0();
   CAMLlocal5(list, name, base_url, packages, record);
+  CAMLlocal1(identifier);
   list = Val_emptylist;
   for (auto r = repositories.rbegin(); r != repositories.rend(); ++r) {
     name = caml_copy_string(r->name.c_str());
     base_url = caml_copy_string(r->base_url.c_str());
+    identifier = caml_copy_string(r->identifier.c_str());
     packages = package_list(r->packages);
-    record = caml_alloc_small(3, 0);
+    record = caml_alloc_small(4, 0);
     Field(record, 0) = name;
     Field(record, 1) = base_url;
-    Field(record, 2) = packages;
+    Field(record, 2) = identifier;
+    Field(record, 3) = packages;
     list = cons(record, list);
   }
   CAMLreturn(list);
@@ -168,9 +171,12 @@ value package_kit_repositories(value unit) {
   if (status != B_OK) error = failure("reading the repositories", status);
   for (int32 i = 0; error.empty() && i < names.CountStrings(); i++) {
     const BString& name = names.StringAt(i);
-    Repository repository{name.String(), "", {}};
+    Repository repository{name.String(), "", "", {}};
     BRepositoryConfig config;
-    if (roster.GetRepositoryConfig(name, &config) == B_OK) repository.base_url = config.BaseURL().String();
+    if (roster.GetRepositoryConfig(name, &config) == B_OK) {
+      repository.base_url = config.BaseURL().String();
+      repository.identifier = config.Identifier().String();
+    }
     // A repository not yet fetched has no cache, and so no packages.
     BRepositoryCache cache;
     if (roster.GetRepositoryCache(name, &cache) == B_OK) {

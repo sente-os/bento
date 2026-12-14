@@ -14,22 +14,25 @@ let package ?(version = "1.0-1") ?(summary = "") ?(provides = []) name :
     licenses = [];
   }
 
+let none ?repository:_ _ = []
 let names entries = List.map (fun (e : C.entry) -> e.package.name) entries
 let strings = Alcotest.(list string)
 
 let one_entry_a_name_in_order () =
   let entries =
-    C.make ~compare:P.compare_versions
+    C.make ~categories:none ~compare:P.compare_versions
       ~repositories:
         [
           {
             name = "first";
             base_url = "";
+            identifier = "";
             packages = [ package "zip"; package "awk" ];
           };
           {
             name = "second";
             base_url = "";
+            identifier = "";
             packages = [ package ~version:"9" "zip" ];
           };
         ]
@@ -54,12 +57,13 @@ let only_on_haiku () =
 let installed_is_marked () =
   only_on_haiku ();
   let entries =
-    C.make ~compare:P.compare_versions
+    C.make ~categories:none ~compare:P.compare_versions
       ~repositories:
         [
           {
             name = "r";
             base_url = "";
+            identifier = "";
             packages = [ package "vim"; package "nano" ];
           };
         ]
@@ -91,12 +95,13 @@ let installed_is_marked () =
        entries)
 
 let catalogue =
-  C.make ~compare:P.compare_versions
+  C.make ~categories:none ~compare:P.compare_versions
     ~repositories:
       [
         {
           name = "r";
           base_url = "";
+          identifier = "";
           packages =
             [
               package ~summary:"A text editor" "nano";
@@ -131,12 +136,13 @@ let finds_the_maker () =
     }
   in
   let entries =
-    C.make ~compare:P.compare_versions
+    C.make ~categories:none ~compare:P.compare_versions
       ~repositories:
         [
           {
             name = "far";
             base_url = "";
+            identifier = "";
             packages = [ made; package ~summary:"Zip archives" "zip" ];
           };
         ]
@@ -185,12 +191,13 @@ let kinds_from_what_is_provided () =
 let a_newer_offer_is_an_update () =
   only_on_haiku ();
   let entries =
-    C.make ~compare:P.compare_versions
+    C.make ~categories:none ~compare:P.compare_versions
       ~repositories:
         [
           {
             name = "r";
             base_url = "";
+            identifier = "";
             packages =
               [ package ~version:"1.2-10" "tar"; package ~version:"1.2-9" "xz" ];
           };
@@ -220,21 +227,55 @@ let app_names_have_spaces () =
 
 let category_name = function Some c -> C.category_name c | None -> "none"
 
-let listed_has_a_category () =
-  Alcotest.(check string)
-    "git" "Development"
-    (category_name (C.category_of "git"));
-  Alcotest.(check string)
-    "julius" "Games"
-    (category_name (C.category_of "julius"))
+let filed_under_its_first () =
+  let entries =
+    C.make
+      ~categories:(fun ?repository:_ -> function
+        | "vlc" -> [ C.Audio; C.Video ] | "git" -> [ C.Development ] | _ -> [])
+      ~compare:P.compare_versions
+      ~repositories:
+        [
+          {
+            name = "far";
+            base_url = "";
+            identifier = "";
+            packages = [ package "vlc"; package "git"; package "zlib" ];
+          };
+        ]
+      ~installed:[] ~saved:[]
+  in
+  let filed name =
+    category_name
+      (Option.bind
+         (List.find_opt
+            (fun (e : C.entry) -> String.equal e.package.name name)
+            entries)
+         C.category)
+  in
+  Alcotest.(check string) "several" "Audio" (filed "vlc");
+  Alcotest.(check string) "one" "Development" (filed "git")
 
-let unlisted_has_none () =
-  Alcotest.(check string)
-    "a library" "none"
-    (category_name (C.category_of "zlib"));
-  Alcotest.(check string)
-    "unknown" "none"
-    (category_name (C.category_of "no-such-package"))
+let none_given_none () =
+  let entries =
+    C.make ~categories:none ~compare:P.compare_versions
+      ~repositories:
+        [
+          {
+            name = "far";
+            base_url = "";
+            identifier = "";
+            packages = [ package "zlib" ];
+          };
+        ]
+      ~installed:[ package "julius" ]
+      ~saved:[]
+  in
+  List.iter
+    (fun e ->
+      Alcotest.(check string)
+        e.C.package.name "none"
+        (category_name (C.category e)))
+    entries
 
 let each_category_has_a_name () =
   Alcotest.(check int) "HaikuDepot's eleven" 11 (List.length C.categories);
@@ -318,11 +359,12 @@ let repositories_enabled_and_known () =
        ~enabled:[ ("Sente", "y"); ("Haiku", "h") ]
        ~known:[ ("Sente", "y"); ("Extra", "e"); ("Extra", "e") ])
 
-let repository name packages : P.repository = { name; base_url = ""; packages }
+let repository name packages : P.repository =
+  { name; base_url = ""; identifier = ""; packages }
 
 let copies_kept () =
   let entries =
-    C.make ~compare:String.compare
+    C.make ~categories:none ~compare:String.compare
       ~repositories:
         [
           repository "here"
@@ -347,7 +389,7 @@ let copies_kept () =
 
 let saved_can_return () =
   let entries =
-    C.make ~compare:String.compare
+    C.make ~categories:none ~compare:String.compare
       ~repositories:[ repository "r" [ package "zip" ] ]
       ~installed:[ package "python" ]
       ~saved:
@@ -440,9 +482,9 @@ let () =
         ] );
       ( "category",
         [
-          Alcotest.test_case "a listed package has one" `Quick
-            listed_has_a_category;
-          Alcotest.test_case "an unlisted one has none" `Quick unlisted_has_none;
+          Alcotest.test_case "filed under its first" `Quick
+            filed_under_its_first;
+          Alcotest.test_case "none given, none" `Quick none_given_none;
           Alcotest.test_case "each has a name" `Quick each_category_has_a_name;
         ] );
     ]

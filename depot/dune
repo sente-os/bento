@@ -1,0 +1,3 @@
+(library
+ (name depot)
+ (libraries catalogue package_kit yojson zipc unix))

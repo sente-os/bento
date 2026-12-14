@@ -18,7 +18,15 @@ type package = {
   licenses : string list;  (** The licences it is under, by name. *)
 }
 
-type repository = { name : string; base_url : string; packages : package list }
+type repository = {
+  name : string;
+  base_url : string;
+  identifier : string;
+      (** Haiku's name for what it holds, the same at each of its mirrors:
+          ["tag:haikuports.org,2013:repositories/haikuports/master/x86_64"]. *)
+  packages : package list;
+}
+
 type error = [ `Package_kit of string ]
 
 val error_to_string : error -> string

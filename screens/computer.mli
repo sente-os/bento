@@ -19,6 +19,12 @@ type packages = {
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
   remove_repository : string -> (unit, P.error) result;
+  store : P.repository list -> Depot.t;
+      (** What a store shows of the repositories' packages, as last fetched;
+          {!load} files its entries by it. *)
+  fetch_store : P.repository list -> string list;
+      (** {!Depot.update}: fetches it anew, and is what went wrong. *)
+  fetch : Depot.fetch;
 }
 
 type system = {
