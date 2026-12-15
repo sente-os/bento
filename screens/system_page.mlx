@@ -558,8 +558,7 @@ let page m =
           <Column>
             <Heading>"Older versions"</Heading>
             <For
-              layout=(Grid 18.)
-              most_columns=3
+              layout=(Bounded_grid { width = 18.; most_columns = 3 })
               key=(fun (v : V.t) -> v.state)
               each=(older m)>
               (fun version ->

@@ -488,8 +488,7 @@ module Update_shelf = struct
             <Glue />
           </Row>
           <For
-            layout=(Grid 18.)
-            most_columns=3
+            layout=(Bounded_grid { width = 18.; most_columns = 3 })
             key=(fun (e : C.entry) -> e.package.name)
             each=(entries ())>
             (fun entry ->
@@ -532,8 +531,7 @@ module Shelf = struct
             (fun () -> <Heading>(R.get title)</Heading>)
           </Show>
           <For
-            layout=(Grid 18.)
-            most_columns=3
+            layout=(Bounded_grid { width = 18.; most_columns = 3 })
             key=(fun (e : C.entry) -> e.package.name)
             each=(R.get entries)>
             (fun entry ->
@@ -860,7 +858,10 @@ let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
       (fun () ->
         <Column>
           <Heading>"System"</Heading>
-          <For layout=(Grid 18.) most_columns=3 key=Fun.id each=[ "air/OS" ]>
+          <For
+            layout=(Bounded_grid { width = 18.; most_columns = 3 })
+            key=Fun.id
+            each=[ "air/OS" ]>
             (fun _ ->
               if updates () then
                 <System_page.Choice_card
