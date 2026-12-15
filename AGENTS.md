@@ -31,7 +31,7 @@ tools/          changes from the shell
 test/           tests; test_screens.mlx uses the window on a computer that is
                 not there
 package/        its package's build, icons and launch jobs;
-                sente-os/packages builds it on Haiku
+                sente-os/packages builds it, on Linux
 ```
 
 ## Rules
