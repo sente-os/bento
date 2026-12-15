@@ -20,7 +20,7 @@ let strings = Alcotest.(list string)
 
 let one_entry_a_name_in_order () =
   let entries =
-    C.make ~categories:none ~compare:P.compare_versions
+    C.make ~categories:none ~compare:String.compare
       ~repositories:
         [
           {
@@ -33,7 +33,7 @@ let one_entry_a_name_in_order () =
             name = "second";
             base_url = "";
             identifier = "";
-            packages = [ package ~version:"9" "zip" ];
+            packages = [ package "zip" ];
           };
         ]
       ~installed:[] ~saved:[]
@@ -41,8 +41,7 @@ let one_entry_a_name_in_order () =
   Alcotest.check strings "sorted, once each" [ "awk"; "zip" ] (names entries);
   match List.rev entries with
   | zip :: _ ->
-      Alcotest.(check string)
-        "the first repository's" "1.0-1" zip.package.version;
+      Alcotest.(check string) "of one version" "1.0-1" zip.package.version;
       Alcotest.(check bool)
         "from the first" true
         (match zip.source with
@@ -362,6 +361,28 @@ let repositories_enabled_and_known () =
 let repository name packages : P.repository =
   { name; base_url = ""; identifier = ""; packages }
 
+let the_newest_of_several () =
+  let zip ~version = [ package ~version "zip" ] in
+  let check label expected repositories =
+    match
+      C.make ~categories:none ~compare:String.compare ~repositories
+        ~installed:(zip ~version:"1") ~saved:[]
+    with
+    | [ { package; source = Repository name; status; _ } ] ->
+        Alcotest.(check string)
+          label expected
+          (Printf.sprintf "%s %s %s" name package.version
+             (match status with
+             | Updatable _ -> "updatable"
+             | Installed _ -> "installed"
+             | Available -> "available"))
+    | _ -> Alcotest.fail "not one entry of a repository"
+  in
+  let old = repository "a" (zip ~version:"1")
+  and newer = repository "b" (zip ~version:"2") in
+  check "the newest, read last" "b 2 updatable" [ old; newer ];
+  check "the newest, read first" "b 2 updatable" [ newer; old ]
+
 let copies_kept () =
   let entries =
     C.make ~categories:none ~compare:String.compare
@@ -437,6 +458,8 @@ let () =
         [
           Alcotest.test_case "one entry a name, in order" `Quick
             one_entry_a_name_in_order;
+          Alcotest.test_case "the newest of several" `Quick
+            the_newest_of_several;
           Alcotest.test_case "installed is marked" `Quick installed_is_marked;
           Alcotest.test_case "a newer offer is an update" `Quick
             a_newer_offer_is_an_update;

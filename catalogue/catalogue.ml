@@ -142,22 +142,30 @@ let make ~(categories : ?repository:string -> string -> category list) ~compare
     | Some version -> Installed { version }
     | None -> Available
   in
-  let entries = Hashtbl.create 1024 in
+  let offers = Hashtbl.create 1024 in
   List.iter
     (fun (r : P.repository) ->
       List.iter
         (fun (p : P.package) ->
-          if not (Hashtbl.mem entries p.name) then
-            Hashtbl.add entries p.name
-              {
-                package = p;
-                source = Repository r.name;
-                status = status_of p;
-                kind = kind_of p;
-                categories = categories ~repository:r.name p.name;
-              })
+          match Hashtbl.find_opt offers p.name with
+          | Some (_, (held : P.package))
+            when compare p.version held.version <= 0 ->
+              ()
+          | Some _ | None -> Hashtbl.replace offers p.name (r, p))
         r.packages)
     repositories;
+  let entries = Hashtbl.create 1024 in
+  Hashtbl.iter
+    (fun name ((r : P.repository), p) ->
+      Hashtbl.add entries name
+        {
+          package = p;
+          source = Repository r.name;
+          status = status_of p;
+          kind = kind_of p;
+          categories = categories ~repository:r.name name;
+        })
+    offers;
   List.iter
     (fun (p : P.package) ->
       if not (Hashtbl.mem entries p.name) then

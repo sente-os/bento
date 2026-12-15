@@ -83,7 +83,8 @@ val make :
 (** The entries in order of name, versions ordered by [compare]
     ([Package_kit.compare_versions]), each with the [categories] of its name,
     and of its repository if it is one's. A package offered by several
-    repositories is the first one's. *)
+    repositories is the newest, whichever has it, as {!Package_kit.change} takes
+    it: the first one's if they are as new. *)
 
 val own : string
 (** The name of Bento's own package. *)

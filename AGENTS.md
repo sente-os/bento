@@ -44,6 +44,8 @@ package/        its package's build, icons and launch jobs;
   solver's plan answered before anything changes.
 - `haiku`, `haiku_loader`, Bento and what these need are never uninstalled,
   nor taken or replaced by another change.
+- A package several repositories have is offered, and installed, at its newest
+  version, whatever their priorities.
 - What is uninstalled has a copy kept first, whole, in
   `/boot/system/non-packaged/data/Bento/Saved`, unless a repository on this
   computer offers it. Nothing deletes a copy.

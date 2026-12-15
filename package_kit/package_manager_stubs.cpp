@@ -121,10 +121,18 @@ class Manager : public BPackageManager, public BPackageManager::UserInteractionH
     if (!job_->proceed) throw BAbortedByUserException();
   }
 
+  // The newest of a package is what Bento shows, whichever repository has it,
+  // and so what the solver is to take: it would go by their priorities first.
+  void TakeTheNewest(bool refresh) {
+    Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES |
+         (refresh ? B_REFRESH_REPOSITORIES : 0));
+    for (int32 i = 0; i < fOtherRepositories.CountItems(); i++)
+      fOtherRepositories.ItemAt(i)->SetPriority(kPriority);
+    fLocalRepository->SetPriority(kPriority);
+  }
+
   // The solver takes these as it takes what a repository offers.
   void Offer(const std::vector<std::string>& files) {
-    if (files.empty()) return;
-    Init(B_ADD_INSTALLED_REPOSITORIES | B_ADD_REMOTE_REPOSITORIES | B_REFRESH_REPOSITORIES);
     // One that cannot be read is only not offered.
     for (auto& file : files) {
       BPackageInfo info;
@@ -157,6 +165,8 @@ class Manager : public BPackageManager, public BPackageManager::UserInteractionH
   const std::string& FailedJob() const { return failed_job_; }
 
  private:
+  static const int32 kPriority = 1;
+
   // A percent at a time: more would only wake OCaml for nothing.
   void Downloading(const char* package, float fraction) {
     int percent = static_cast<int>(fraction * 100);
@@ -180,6 +190,7 @@ int32 run(void* data) {
   try {
     Manager manager(job);
     try {
+      if (job->kind != 1) manager.TakeTheNewest(job->kind == 2 || !job->files.empty());
       manager.Offer(job->files);
       if (job->kind == 0)
         manager.Install(names.data(), names.size());

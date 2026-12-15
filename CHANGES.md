@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A package that several repositories have is the newest of them, whatever
+  the repositories' priorities. An older one could hide an update.
 - A search that finds nothing says so in the middle of the page, with
   what it looked for, as Games does.
 - The window is no narrower than one card as wide as each of three in the
