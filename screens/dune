@@ -5,11 +5,11 @@
   views
   catalogue
   depot
-  net
   logs
   decision
   saved
   guitype.haiku
+  guitype-web
   system_update
   eio
   eio.unix

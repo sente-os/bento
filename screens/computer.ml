@@ -54,9 +54,16 @@ let copies = "/boot/system/non-packaged/data/Bento/Saved"
 let installed_files = "/boot/system/packages"
 let depot () = Filename.concat (Guitype.Files.folder Cache) "Bento/Depot"
 let store repositories = Depot.read ~folder:(depot ()) repositories
+let timeout = Mtime.Span.(10 * min)
 
-let fetch_store repositories =
-  Depot.update ~fetch:Net.fetch ~folder:(depot ()) repositories
+let fetch web ~url file =
+  match Guitype_web.download web ~timeout ~url file with
+  | Ok Fetched -> Ok ()
+  | Ok Not_found -> Error ("the server has no " ^ url)
+  | Error (`Download why) -> Error why
+
+let fetch_store web repositories =
+  Depot.update ~fetch:(fetch web) ~folder:(depot ()) repositories
 
 let load () =
   match (P.repositories (), P.installed ()) with
@@ -81,7 +88,7 @@ let save names =
   Eio_unix.run_in_systhread (fun () ->
       Saved.save ~folder:copies ~installed:installed_files names)
 
-let this ~mono_clock ~reopen =
+let this ~mono_clock ~web ~reopen =
   {
     packages =
       {
@@ -92,8 +99,8 @@ let this ~mono_clock ~reopen =
         add_repository = P.add_repository;
         remove_repository = P.remove_repository;
         store;
-        fetch_store;
-        fetch = Net.fetch;
+        fetch_store = fetch_store web;
+        fetch = fetch web;
       };
     system =
       {

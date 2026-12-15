@@ -36,25 +36,26 @@ let () =
     reopening := true;
     Guitype.App.quit ()
   in
+  let about =
+    {
+      Guitype.App.name = "Bento";
+      version = "0.1.0";
+      description = "Finds, installs and updates apps and tools.";
+      maker = "Sente";
+      since = 2026;
+    }
+  in
   ( Eio_main.run @@ fun env ->
-    let computer =
-      Bento_screens.Computer.this
-        ~mono_clock:(Eio.Stdenv.mono_clock env)
-        ~reopen
+    Eio.Switch.run @@ fun sw ->
+    let mono_clock = Eio.Stdenv.mono_clock env in
+    let web =
+      Guitype_web.create ~sw ~net:(Eio.Stdenv.net env) ~mono_clock ~about
     in
+    let computer = Bento_screens.Computer.this ~mono_clock ~web ~reopen in
     let result =
       match computer.packages.load () with
       | Error e -> Error (Package_kit.error_to_string e)
       | Ok (repositories, entries) -> (
-          let about =
-            {
-              Guitype.App.name = "Bento";
-              version = "0.1.0";
-              description = "Finds, installs and updates apps and tools.";
-              maker = "Sente";
-              since = 2026;
-            }
-          in
           match
             Guitype.App.run ~id:"application/x-vnd.sente-bento" ~about
               (fun () ->

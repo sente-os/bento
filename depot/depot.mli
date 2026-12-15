@@ -12,7 +12,7 @@ val servers : string list
     knows ours. *)
 
 type fetch = url:string -> string -> (unit, string) result
-(** Downloads a URL into a file, as {!Net.fetch} does. *)
+(** Downloads a URL into a file, whole or not at all. *)
 
 val update :
   fetch:fetch -> folder:string -> Package_kit.repository list -> string list

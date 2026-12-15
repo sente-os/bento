@@ -39,4 +39,4 @@ if [ -e /boot/system/develop/headers/private/system/airos_boot_control.h ]; then
 else
 	echo "bento: built for Haiku, without air/OS's updates"
 fi
-create_package lib:libcurl
+create_package lib:libgmp
