@@ -1,6 +1,8 @@
 (** What Bento offers: every package the repositories have, one entry a name,
     each marked with what is installed of it, and found by search. *)
 
+module Package_kit := Guitype_haiku.Package_kit
+
 type source =
   | Repository of string  (** Offered by the repository of this name. *)
   | Local  (** Installed, and offered by no repository. *)

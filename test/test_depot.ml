@@ -1,5 +1,5 @@
 module C = Catalogue
-module P = Package_kit
+module P = Guitype_haiku.Package_kit
 
 let ( / ) = Filename.concat
 

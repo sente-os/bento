@@ -10,6 +10,8 @@
    another runs waits for it, and browsing goes on meanwhile. *)
 
 open Guitype
+module Haiku = Guitype_haiku
+module Package_kit = Haiku.Package_kit
 module R = Reactive
 module Banner = Views.Banner
 module Gallery = Views.Gallery

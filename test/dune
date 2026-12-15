@@ -15,7 +15,7 @@
   (glob_files samples/*))
  (libraries
   catalogue
-  package_kit
+  guitype.haiku
   system_update
   decision
   saved
@@ -34,7 +34,7 @@
   guitype
   catalogue
   depot
-  package_kit
+  guitype.haiku
   saved
   bento_screens
   system_update

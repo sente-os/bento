@@ -1,4 +1,4 @@
-module P = Package_kit
+module P = Guitype_haiku.Package_kit
 
 type source = Repository of string | Local | Saved
 
@@ -77,7 +77,7 @@ let category_name = function
 
 let category e = match e.categories with c :: _ -> Some c | [] -> None
 
-let app_name (p : Package_kit.package) =
+let app_name (p : P.package) =
   List.find_map
     (fun provide ->
       match String.split_on_char ':' provide with
@@ -95,7 +95,7 @@ let is_years word =
 let is_notice word =
   List.mem (String.lowercase_ascii word) [ ""; "copyright"; "(c)"; "\u{00A9}" ]
 
-let makers (p : Package_kit.package) =
+let makers (p : P.package) =
   List.filter_map
     (fun copyright ->
       let words = String.split_on_char ' ' copyright in

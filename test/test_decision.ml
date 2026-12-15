@@ -1,3 +1,4 @@
+module Package_kit = Guitype_haiku.Package_kit
 module D = Decision
 
 let show : D.t -> string = function

@@ -1,7 +1,7 @@
 (** The computer Bento runs on: all it reads of it and does to it, so that its
     screens can be tested with another. *)
 
-module P := Package_kit
+module P := Guitype_haiku.Package_kit
 module S := System_update
 
 type packages = {

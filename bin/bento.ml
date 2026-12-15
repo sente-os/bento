@@ -1,5 +1,7 @@
 (* The program: Bento's window, on this computer. *)
 
+module Package_kit = Guitype_haiku.Package_kit
+
 let src = Logs.Src.create "bento" ~doc:"Bento, the program"
 
 module L = (val Logs.src_log src : Logs.LOG)

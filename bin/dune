@@ -1,7 +1,7 @@
 (executable
  (name bento)
  (modules bento)
- (libraries guitype bento_screens package_kit eio eio_main logs unix))
+ (libraries guitype bento_screens guitype.haiku eio eio_main logs unix))
 
 (executable
  (name system_check)

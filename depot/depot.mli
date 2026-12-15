@@ -5,6 +5,8 @@
     of their own and read from there, so what was fetched last is shown until
     the next time. *)
 
+module Package_kit := Guitype_haiku.Package_kit
+
 val servers : string list
 (** Haiku's, which knows HaikuPorts and a few more, and pkg.getsente.io, which
     knows ours. *)

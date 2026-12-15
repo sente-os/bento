@@ -18,8 +18,6 @@ They run on any system: what only Haiku has is stubs elsewhere
 ## Layout
 
 ```
-package_kit/    Package Kit for OCaml: repositories, installed packages,
-                changes; Games keeps a copy
 catalogue/      what the repositories offer: merged, searched, categories
 depot/          what a store shows of them, from depot servers in HaikuDepot's
                 format: Haiku's and pkg.getsente.io
@@ -39,9 +37,9 @@ package/        its package's build, icons and launch jobs;
 
 ## Rules
 
-- It changes packages through Package Kit's `BPackageManager`, a private
-  header, as pkgman does: one change at a time, on a thread of its own, the
-  solver's plan answered before anything changes.
+- It changes packages through guitype's `Guitype_haiku.Package_kit`, which
+  Games uses too: one change at a time, the solver's plan answered before
+  anything changes.
 - `haiku`, `haiku_loader`, Bento and what these need are never uninstalled,
   nor taken or replaced by another change.
 - A package several repositories have is offered, and installed, at its newest

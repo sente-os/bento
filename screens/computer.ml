@@ -1,4 +1,4 @@
-module P = Package_kit
+module P = Guitype_haiku.Package_kit
 module S = System_update
 
 type packages = {

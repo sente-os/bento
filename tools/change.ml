@@ -1,6 +1,8 @@
 (* Tries Package_kit.change from a shell: change install|uninstall NAME...,
    printing its progress as it comes. *)
 
+module Package_kit = Guitype_haiku.Package_kit
+
 (* Prints the plan. With --plan, goes no further; with --only, goes on only
    with what was asked for, as Bento does with an uninstall. *)
 let confirm ~mode ~names (plan : Package_kit.plan) =

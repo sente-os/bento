@@ -1,5 +1,5 @@
 module C = Catalogue
-module P = Package_kit
+module P = Guitype_haiku.Package_kit
 
 let package ?(version = "1.0-1") ?(summary = "") ?(provides = []) name :
     P.package =
@@ -335,15 +335,6 @@ let heading_a_page () =
   check "its background before them" (Some "back.jpg")
     { C.no_pictures with background = Some "back.jpg"; screenshots }
 
-let local_folders () =
-  let opt_string = Alcotest.(option string) in
-  Alcotest.check opt_string "a file URL" (Some "/boot/data/Sente")
-    (Package_kit.local_folder "file:///boot/data/Sente");
-  Alcotest.check opt_string "a path" (Some "/boot/data")
-    (Package_kit.local_folder "/boot/data");
-  Alcotest.check opt_string "HTTP" None
-    (Package_kit.local_folder "https://example.org")
-
 let listed ~enabled ~known =
   List.map
     (fun (r : C.repository) -> Printf.sprintf "%s %s %b" r.name r.url r.enabled)
@@ -494,7 +485,6 @@ let () =
         ] );
       ( "repositories",
         [
-          Alcotest.test_case "in a folder" `Quick local_folders;
           Alcotest.test_case "enabled and known" `Quick
             repositories_enabled_and_known;
         ] );

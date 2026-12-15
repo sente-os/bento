@@ -1,3 +1,5 @@
+module Package_kit = Guitype_haiku.Package_kit
+
 let servers = [ "https://depot.haiku-os.org"; "https://pkg.getsente.io" ]
 
 type fetch = url:string -> string -> (unit, string) result

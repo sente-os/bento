@@ -1,6 +1,8 @@
 (** Whether a change of packages goes on, once Package Kit has worked out all it
     takes along. *)
 
+module Package_kit := Guitype_haiku.Package_kit
+
 type t =
   | Go
   | Refuse of string  (** Why, for a person. *)
