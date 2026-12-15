@@ -58,7 +58,8 @@ type t = {
     string Guitype.Reactive.accessor
     * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
+  reopen : unit -> unit;  (** Ends Bento and opens the one installed now. *)
 }
 
-val this : mono_clock:_ Eio.Time.Mono.t -> t
-(** The one it runs on. *)
+val this : mono_clock:_ Eio.Time.Mono.t -> reopen:(unit -> unit) -> t
+(** The one it runs on; to [reopen] is the program's. *)

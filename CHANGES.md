@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bento offers to reopen once it has updated itself: until then the version
+  before goes on running.
 - A package that several repositories have is the newest of them, whatever
   the repositories' priorities. An older one could hide an update.
 - A search that finds nothing says so in the middle of the page, with

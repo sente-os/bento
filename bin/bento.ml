@@ -23,35 +23,47 @@ let keep_software_files () =
       (settings, " settings"); (data, ""); ("/boot/system/non-packaged/data", "");
     ]
 
+(* Where an update puts the new one, whichever this is. *)
+let installed = "/boot/system/apps/Bento"
+
 let () =
   Guitype.Log.setup ();
   keep_software_files ();
-  Eio_main.run @@ fun env ->
-  let computer =
-    Bento_screens.Computer.this ~mono_clock:(Eio.Stdenv.mono_clock env)
+  let reopening = ref false in
+  let reopen () =
+    reopening := true;
+    Guitype.App.quit ()
   in
-  let result =
-    match computer.packages.load () with
-    | Error e -> Error (Package_kit.error_to_string e)
-    | Ok (repositories, entries) -> (
-        let about =
-          {
-            Guitype.App.name = "Bento";
-            version = "0.1.0";
-            description = "Finds, installs and updates apps and tools.";
-            maker = "Sente";
-            since = 2026;
-          }
-        in
-        match
-          Guitype.App.run ~id:"application/x-vnd.sente-bento" ~about (fun () ->
-              Bento_screens.Browser.make computer ~repositories ~entries ())
-        with
-        | Ok () -> Ok ()
-        | Error e -> Error (Guitype.App.error_to_string e))
-  in
-  match result with
-  | Ok () -> ()
-  | Error message ->
-      L.err (fun m -> m "Bento could not start: %s" message);
-      exit 1
+  ( Eio_main.run @@ fun env ->
+    let computer =
+      Bento_screens.Computer.this
+        ~mono_clock:(Eio.Stdenv.mono_clock env)
+        ~reopen
+    in
+    let result =
+      match computer.packages.load () with
+      | Error e -> Error (Package_kit.error_to_string e)
+      | Ok (repositories, entries) -> (
+          let about =
+            {
+              Guitype.App.name = "Bento";
+              version = "0.1.0";
+              description = "Finds, installs and updates apps and tools.";
+              maker = "Sente";
+              since = 2026;
+            }
+          in
+          match
+            Guitype.App.run ~id:"application/x-vnd.sente-bento" ~about
+              (fun () ->
+                Bento_screens.Browser.make computer ~repositories ~entries ())
+          with
+          | Ok () -> Ok ()
+          | Error e -> Error (Guitype.App.error_to_string e))
+    in
+    match result with
+    | Ok () -> ()
+    | Error message ->
+        L.err (fun m -> m "Bento could not start: %s" message);
+        exit 1 );
+  if !reopening then Unix.execv installed [| installed |]

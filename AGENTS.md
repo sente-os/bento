@@ -46,6 +46,7 @@ package/        its package's build, icons and launch jobs;
   nor taken or replaced by another change.
 - A package several repositories have is offered, and installed, at its newest
   version, whatever their priorities.
+- It updates itself as any package, then offers to reopen.
 - What is uninstalled has a copy kept first, whole, in
   `/boot/system/non-packaged/data/Bento/Saved`, unless a repository on this
   computer offers it. Nothing deletes a copy.

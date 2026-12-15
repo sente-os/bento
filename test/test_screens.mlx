@@ -120,6 +120,8 @@ let does c what () =
   note c what;
   Ok ()
 
+let does_reopen c () = note c "reopen"
+
 let screens c ~wait : Bento_screens.Computer.t =
   {
     packages =
@@ -178,6 +180,7 @@ let screens c ~wait : Bento_screens.Computer.t =
             R.set set answer;
             Ok () ));
     wait;
+    reopen = does_reopen c;
   }
 
 (* The screen once [ready], or as it is after two seconds, for the check to
@@ -657,6 +660,55 @@ let gone_back_to =
       Headless.press t "Go back";
       did t c [ "go back old" ])
 
+let bento_waits c =
+  c.installed <- package "bento" :: c.installed;
+  c.offered <- [ package ~version:"2-1" "bento" ]
+
+let updates_itself =
+  test "Bento updates itself, and offers to reopen" ~with_:bento_waits
+    (fun t c ->
+      opened t "bento";
+      hides t {|button "Uninstall"|};
+      Headless.press t "Update";
+      shows t "Bento was updated.";
+      Headless.press t "Reopen";
+      did t c [ "update bento"; "reopen" ])
+
+let reopened_later =
+  test "or goes on until it is closed" ~with_:bento_waits (fun t c ->
+      Headless.select t "Updates (1)";
+      Headless.settle t;
+      Headless.press t "Update";
+      shows t "Bento was updated.";
+      Headless.press t "Later";
+      hides t "Bento was updated.";
+      did t c [ "update bento" ])
+
+let offered_once =
+  test "asked once, though another update waited"
+    ~with_:(fun c ->
+      bento_waits c;
+      c.offered <- package ~version:"2-1" "nano" :: c.offered)
+    (fun t c ->
+      opened t "bento";
+      Headless.press t "Update";
+      opened t "nano";
+      Headless.press t "Update";
+      shows t "Bento was updated.";
+      Headless.press t "Later";
+      did t c [ "update bento"; "update nano" ];
+      hides t "Bento was updated.")
+
+let another_needs_no_reopening =
+  test "another's update asks nothing"
+    ~with_:(fun c -> c.offered <- [ package ~version:"2-1" "nano" ])
+    (fun t c ->
+      opened t "nano";
+      Headless.press t "Update";
+      did t c [ "update nano" ];
+      hides t {|button "Update"|};
+      hides t "Reopen")
+
 let () =
   Alcotest.run "screens"
     [
@@ -683,6 +735,10 @@ let () =
           updates_unticked;
           updates_skipped;
           updates_newer;
+          updates_itself;
+          reopened_later;
+          offered_once;
+          another_needs_no_reopening;
         ] );
       ( "air/OS",
         [

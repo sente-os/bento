@@ -47,6 +47,7 @@ type t = {
     string Guitype.Reactive.accessor
     * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
+  reopen : unit -> unit;
 }
 
 let copies = "/boot/system/non-packaged/data/Bento/Saved"
@@ -80,7 +81,7 @@ let save names =
   Eio_unix.run_in_systhread (fun () ->
       Saved.save ~folder:copies ~installed:installed_files names)
 
-let this ~mono_clock =
+let this ~mono_clock ~reopen =
   {
     packages =
       {
@@ -112,4 +113,5 @@ let this ~mono_clock =
     flag = Guitype.Setting.flag;
     text = Guitype.Setting.text;
     wait = Eio.Time.Mono.sleep_span mono_clock;
+    reopen;
   }

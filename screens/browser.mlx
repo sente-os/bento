@@ -58,6 +58,7 @@ type model = {
   pause : unit -> unit;  (** Before something is tried again. *)
   turn : float R.accessor;  (** Of the rings of changes that go on. *)
   one_at_a_time : Eio.Mutex.t;
+  reopen : unit -> unit;
 }
 
 let reload m =
@@ -174,6 +175,29 @@ let confirm m ~ask ~along ~agree change names (plan : Package_kit.plan) =
       Dialog.alert ?kind ~text ~buttons:[ (keep, false); (go, true) ] ()
       && go_on ()
 
+let own_version m =
+  Option.bind
+    (find C.own (R.get m.entries))
+    (fun (e : C.entry) ->
+      match e.status with
+      | Installed { version } | Updatable { installed = version } ->
+          Some version
+      | Available -> None)
+
+(* Bento, replaced, is the old one until it is opened again. Asked once what
+   was chosen with it is done, and not when air/OS waits for a restart, which
+   opens the new one anyway; nothing is cut off by reopening. *)
+let offer_reopen m =
+  App.fork (fun () ->
+      Eio.Mutex.use_ro m.one_at_a_time ignore;
+      if
+        (not (System_page.unsettled m.system))
+        && Dialog.alert
+             ~text:"Bento was updated. Reopen it to use the new version."
+             ~buttons:[ ("Later", false); ("Reopen", true) ]
+             ()
+      then Eio.Mutex.use_ro m.one_at_a_time m.reopen)
+
 (* One change of [names] together: an update of all of them, or of one. To
    [ask] is for an uninstall that a slip of the mouse could start. Waits for
    its turn and until it is made: whether it was. *)
@@ -196,6 +220,7 @@ let change_now ?(ask = false) ?(along = []) ?(agree = fun _plan -> Ok ()) m
         R.update m.set_failures (Names.remove name);
         R.update m.set_tasks (Names.add name { change; stage = Waiting }));
     Eio.Mutex.use_ro m.one_at_a_time (fun () ->
+        let before = own_version m in
         let made =
           (* air/OS may have been changed while this waited. *)
           (not (unsettled ()))
@@ -225,6 +250,8 @@ let change_now ?(ask = false) ?(along = []) ?(agree = fun _plan -> Ok ()) m
           end
         in
         each (fun name -> R.update m.set_tasks (Names.remove name));
+        if made && not (Option.equal String.equal before (own_version m)) then
+          offer_reopen m;
         made)
   end
 
@@ -1441,6 +1468,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
         System_page.make computer.system ~one_at_a_time ~wait:(fun () ->
             computer.wait Mtime.Span.(100 * ms));
       one_at_a_time;
+      reopen = computer.reopen;
     }
   in
   let libraries = computer.flag "show libraries" ~default:false in
