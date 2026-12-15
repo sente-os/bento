@@ -1,4 +1,5 @@
 module Package_kit = Guitype_haiku.Package_kit
+module J = Wiretype
 
 let servers = [ "https://depot.haiku-os.org"; "https://pkg.getsente.io" ]
 
@@ -77,31 +78,44 @@ let untar data =
   in
   go 0 []
 
-let json_of_gzip path =
+(* What the servers write, as far as it is read here. *)
+
+type items = { items : J.Value.t list } [@@deriving wiretype]
+
+type source = {
+  code : string;
+  identifier : string option;
+  extra_identifiers : string list; [@default []]
+}
+[@@deriving wiretype] [@@rename_all camel]
+
+type repository = { repository_sources : source list [@default []] }
+[@@deriving wiretype] [@@rename_all camel]
+
+type category = { code : string } [@@deriving wiretype]
+
+type screenshot = { code : string; ordering : int [@default 0] }
+[@@deriving wiretype]
+
+type item = {
+  name : string;
+  pkg_categories : category list; [@default []]
+  pkg_screenshots : screenshot list; [@default []]
+}
+[@@deriving wiretype] [@@rename_all camel]
+
+(* The items of a server's file, without any that is not what it should be:
+   one such among thousands hides no other. *)
+let items_of_gzip shape path =
   let* data = read_file path in
   let* text = gunzip data in
-  try Ok (Yojson.Safe.from_string text)
-  with Yojson.Json_error why -> Error (path ^ ": " ^ why)
-
-let items = function
-  | `Assoc fields -> (
-      match List.assoc_opt "items" fields with Some (`List l) -> l | _ -> [])
-  | _ -> []
-
-let member name = function
-  | `Assoc fields -> List.assoc_opt name fields
-  | _ -> None
-
-let string name json =
-  match member name json with Some (`String s) -> Some s | _ -> None
-
-let strings name json =
-  match member name json with
-  | Some (`List l) ->
-      List.filter_map (function `String s -> Some s | _ -> None) l
-  | _ -> []
-
-let list name json = match member name json with Some (`List l) -> l | _ -> []
+  match J.Json.decode items_shape text with
+  | Error problems -> Error (path ^ ": " ^ J.Problem.list_to_string problems)
+  | Ok { items } ->
+      Ok
+        (List.filter_map
+           (fun item -> Result.to_option (J.of_value shape item))
+           items)
 
 let repositories_file folder server =
   folder / host server / "repositories.json.gz"
@@ -111,28 +125,24 @@ let icons_folder folder server = folder / host server / "icons"
 let screenshots_folder folder server = folder / host server / "screenshots"
 
 (* The code of each source the server knows, by each identifier it goes by. *)
-let sources json =
+let sources repositories =
   List.concat_map
-    (fun repository ->
+    (fun { repository_sources } ->
       List.concat_map
-        (fun source ->
-          match string "code" source with
-          | None -> []
-          | Some code ->
-              List.map
-                (fun identifier -> (identifier, code))
-                (Option.to_list (string "identifier" source)
-                @ strings "extraIdentifiers" source))
-        (list "repositorySources" repository))
-    (items json)
+        (fun { code; identifier; extra_identifiers } ->
+          List.map
+            (fun identifier -> (identifier, code))
+            (Option.to_list identifier @ extra_identifiers))
+        repository_sources)
+    repositories
 
 (* The codes of the server's sources that are some of [repositories], each
    with the names of those it is. *)
 let matched folder server (repositories : Package_kit.repository list) =
-  match json_of_gzip (repositories_file folder server) with
+  match items_of_gzip repository_shape (repositories_file folder server) with
   | Error _ -> []
-  | Ok json ->
-      let known = sources json in
+  | Ok offered ->
+      let known = sources offered in
       let pairs =
         List.filter_map
           (fun (r : Package_kit.repository) ->
@@ -226,21 +236,18 @@ let category_of_code = function
   | "video" -> Some Catalogue.Video
   | _ -> None
 
-let package_of json =
-  let codes field key =
-    List.filter_map (fun item -> string key item) (list field json)
-  in
-  let ordering item =
-    match member "ordering" item with Some (`Int n) -> n | _ -> 0
-  in
-  let shots =
-    List.sort
-      (fun a b -> Int.compare (ordering a) (ordering b))
-      (list "pkgScreenshots" json)
-  in
+let package_of { pkg_categories; pkg_screenshots; _ } =
   {
-    categories = List.filter_map category_of_code (codes "pkgCategories" "code");
-    screenshots = List.filter_map (string "code") shots;
+    categories =
+      List.filter_map
+        (fun ({ code } : category) -> category_of_code code)
+        pkg_categories;
+    screenshots =
+      List.map
+        (fun ({ code; _ } : screenshot) -> code)
+        (List.sort
+           (fun a b -> Int.compare a.ordering b.ordering)
+           pkg_screenshots);
   }
 
 (* Each file read, by its path, with when it was changed. *)
@@ -254,16 +261,13 @@ let packages_of path =
       match Hashtbl.find_opt read_before path with
       | Some (changed, table) when Float.equal changed st_mtime -> Some table
       | _ -> (
-          match json_of_gzip path with
+          match items_of_gzip item_shape path with
           | Error _ -> None
-          | Ok json ->
+          | Ok items ->
               let table = Hashtbl.create 64 in
               List.iter
-                (fun item ->
-                  Option.iter
-                    (fun name -> Hashtbl.replace table name (package_of item))
-                    (string "name" item))
-                (items json);
+                (fun item -> Hashtbl.replace table item.name (package_of item))
+                items;
               Hashtbl.replace read_before path (st_mtime, table);
               Some table))
 

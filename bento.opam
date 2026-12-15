@@ -15,7 +15,8 @@ depends: [
   "eio_main" {>= "1.5"}
   "logs" {>= "0.7.0"}
   "mtime" {>= "2.1.0"}
-  "yojson" {>= "3.0.0"}
+  "wiretype" {>= "0.8.0" & < "0.9.0"}
+  "ppx_wiretype" {>= "0.8.0" & < "0.9.0"}
   "zipc" {>= "0.2.0"}
   "mlx" {>= "0.12"}
   "alcotest" {with-test & >= "1.9.1"}

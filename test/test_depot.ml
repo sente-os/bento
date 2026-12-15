@@ -99,7 +99,8 @@ let serve at =
        {|{"info":{},"items":[
           {"name":"ditty","pkgCategories":[{"code":"audio"}],
            "pkgScreenshots":[{"code":"ditty-2","ordering":2},{"code":"ditty-1","ordering":1}]},
-          {"name":"fontpack","pkgCategories":[{"code":"fonts"}],"pkgScreenshots":[]}]}|});
+          {"name":"fontpack","pkgCategories":[{"code":"fonts"}],"pkgScreenshots":[]},
+          {"name":"odd","pkgCategories":"none"}, 3]}|});
   at "/__pkgicon/all.tar.gz"
     (gzip (tar [ ("hicn/info.json", "{}"); ("hicn/ditty/icon.hvif", "ncif") ]))
 
@@ -134,6 +135,9 @@ let a_package_categories_and_pictures () =
   Alcotest.(check names)
     "fonts are none of Bento's" []
     (category_names (Depot.categories t "fontpack"));
+  Alcotest.(check names)
+    "one not as it should be" []
+    (category_names (Depot.categories t "odd"));
   Alcotest.(check names)
     "a package it lacks" []
     (category_names (Depot.categories t "nothing"));
