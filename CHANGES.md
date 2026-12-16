@@ -10,7 +10,7 @@
   what it looked for, as Games does.
 - The window is no narrower than one card as wide as each of three in the
   widest, and no shorter than a row of cards.
-- Built on guitype 0.5.
+- Built on guitype 0.6.
 - An app's categories, icon and screenshots come from depot servers, as
   HaikuDepot's do: Haiku's for HaikuPorts, and pkg.getsente.io for ours.
 - The packages an update of air/OS changes are listed under its notes, not
