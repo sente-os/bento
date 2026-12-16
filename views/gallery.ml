@@ -21,8 +21,13 @@ let frames files ({ width; em; read; _ } : Drawing.size) =
     in
     ((left +. wide +. gap, top), (i, picture, frame))
   in
+  (* Twice as high as its frame, which is in points: a screen at 200% has two
+     pixels to each. *)
   List.mapi
-    (fun i file -> Option.map (fun picture -> (i, picture)) (read ~height file))
+    (fun i file ->
+      Option.map
+        (fun picture -> (i, picture))
+        (read ~height:(height *. 2.) file))
     files
   |> List.filter_map Fun.id
   |> List.fold_left_map place (0., 0.)

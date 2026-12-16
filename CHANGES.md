@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Screenshots on an app's page are sharp on a screen at 200%.
 - A new icon, a bento: rice, salmon, egg and greens in a lacquer box, drawn to
   Haiku's guidelines.
 - What is being done to an app, as "Installing", is said beside the page's
