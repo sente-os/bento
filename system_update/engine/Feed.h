@@ -23,7 +23,8 @@ public:
 
 
 // HTTP(S) transfers with the Network Kit, run synchronously in the calling
-// thread. Cancel() may be called from any thread.
+// thread. Cancel() may be called from any thread; a transfer ends at its next
+// bytes, or once it has stalled.
 class Fetcher {
 public:
 								Fetcher();
@@ -61,9 +62,7 @@ private:
 			class Listener;
 
 			int32				fCancelled;
-			void*				fRequest;
 			time_t				fServerTime;
-				// the running BUrlRequest
 };
 
 
