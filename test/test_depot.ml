@@ -63,9 +63,15 @@ let servers () =
         Depot.servers
     in
     match found with
-    | Some path when Sys.file_exists path ->
-        write file (In_channel.with_open_bin path In_channel.input_all);
-        Ok ()
+    | Some path when Sys.file_exists path -> (
+        let data = In_channel.with_open_bin path In_channel.input_all in
+        (* As guitype-web's download, it makes no folder. *)
+        match
+          Out_channel.with_open_bin file (fun out ->
+              Out_channel.output_string out data)
+        with
+        | () -> Ok ()
+        | exception Sys_error why -> Error why)
     | _ -> Error (url ^ ": the server answered 404")
   in
   (at, fetch)

@@ -193,6 +193,8 @@ let update ~fetch ~folder repositories =
           let* tar = gunzip data in
           let icons = icons_folder folder server in
           make_folder icons;
+          (* Where a page's are put as it opens. *)
+          make_folder (screenshots_folder folder server);
           List.iter
             (fun (path, data) ->
               match String.split_on_char '/' path with
