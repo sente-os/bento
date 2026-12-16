@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A new icon, a bento: rice, salmon, egg and greens in a lacquer box, drawn to
+  Haiku's guidelines.
 - What is being done to an app, as "Installing", is said beside the page's
   buttons, not in the middle of it.
 - Bento offers to reopen once it has updated itself: until then the version
