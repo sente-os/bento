@@ -9,7 +9,7 @@ type status =
 
 type kind = App | Tool | Other
 
-let kind_of (p : P.package) =
+let kind_of ~desktop (p : P.package) =
   let provides prefix = List.exists (String.starts_with ~prefix) p.provides in
   let system =
     String.equal p.name "haiku"
@@ -22,7 +22,7 @@ let kind_of (p : P.package) =
       [ "_devel"; "_debuginfo"; "_source" ]
   in
   if system || development then Other
-  else if provides "app:" then App
+  else if desktop || provides "app:" then App
   else if provides "cmd:" then Tool
   else Other
 
@@ -39,11 +39,20 @@ type category =
   | System
   | Video
 
+type listing = {
+  title : string option;
+  desktop : bool;
+  categories : category list;
+}
+
+let unlisted = { title = None; desktop = false; categories = [] }
+
 type entry = {
   package : P.package;
   source : source;
   status : status;
   kind : kind;
+  listed_as : string option;
   categories : category list;
 }
 
@@ -105,8 +114,11 @@ let makers (p : P.package) =
     p.copyrights
 
 let title e =
-  String.capitalize_ascii
-    (Option.value (app_name e.package) ~default:e.package.name)
+  match e.listed_as with
+  | Some title -> title
+  | None ->
+      String.capitalize_ascii
+        (Option.value (app_name e.package) ~default:e.package.name)
 
 let own = "bento"
 
@@ -129,8 +141,19 @@ let to_save ~is_local entries names =
 let is_installed e =
   match e.status with Installed _ | Updatable _ -> true | Available -> false
 
-let make ~(categories : ?repository:string -> string -> category list) ~compare
+let make ~(listing : ?repository:string -> string -> listing) ~compare
     ~repositories ~installed ~saved =
+  let entry ?repository ~source ~status (p : P.package) =
+    let { title; desktop; categories } = listing ?repository p.name in
+    {
+      package = p;
+      source;
+      status;
+      kind = kind_of ~desktop p;
+      listed_as = title;
+      categories;
+    }
+  in
   let versions = Hashtbl.create 256 in
   List.iter
     (fun (p : P.package) -> Hashtbl.replace versions p.name p.version)
@@ -158,37 +181,19 @@ let make ~(categories : ?repository:string -> string -> category list) ~compare
   Hashtbl.iter
     (fun name ((r : P.repository), p) ->
       Hashtbl.add entries name
-        {
-          package = p;
-          source = Repository r.name;
-          status = status_of p;
-          kind = kind_of p;
-          categories = categories ~repository:r.name name;
-        })
+        (entry ~repository:r.name ~source:(Repository r.name)
+           ~status:(status_of p) p))
     offers;
   List.iter
     (fun (p : P.package) ->
       if not (Hashtbl.mem entries p.name) then
         Hashtbl.add entries p.name
-          {
-            package = p;
-            source = Local;
-            status = Installed { version = p.version };
-            kind = kind_of p;
-            categories = categories p.name;
-          })
+          (entry ~source:Local ~status:(Installed { version = p.version }) p))
     installed;
   List.iter
     (fun (p : P.package) ->
       let offer () =
-        Hashtbl.replace entries p.name
-          {
-            package = p;
-            source = Saved;
-            status = Available;
-            kind = kind_of p;
-            categories = categories p.name;
-          }
+        Hashtbl.replace entries p.name (entry ~source:Saved ~status:Available p)
       in
       match Hashtbl.find_opt entries p.name with
       | None -> offer ()
@@ -224,7 +229,8 @@ let words query =
 let searched e =
   String.lowercase_ascii
     (String.concat " "
-       ((e.package.name :: Option.to_list (app_name e.package))
+       (e.package.name
+        :: (Option.to_list (app_name e.package) @ Option.to_list e.listed_as)
        @ (e.package.summary :: makers e.package)))
 
 let finds query e =

@@ -14,13 +14,13 @@ let package ?(version = "1.0-1") ?(summary = "") ?(provides = []) name :
     licenses = [];
   }
 
-let none ?repository:_ _ = []
+let none ?repository:_ _ = C.unlisted
 let names entries = List.map (fun (e : C.entry) -> e.package.name) entries
 let strings = Alcotest.(list string)
 
 let one_entry_a_name_in_order () =
   let entries =
-    C.make ~categories:none ~compare:String.compare
+    C.make ~listing:none ~compare:String.compare
       ~repositories:
         [
           {
@@ -56,7 +56,7 @@ let only_on_haiku () =
 let installed_is_marked () =
   only_on_haiku ();
   let entries =
-    C.make ~categories:none ~compare:P.compare_versions
+    C.make ~listing:none ~compare:P.compare_versions
       ~repositories:
         [
           {
@@ -94,7 +94,7 @@ let installed_is_marked () =
        entries)
 
 let catalogue =
-  C.make ~categories:none ~compare:P.compare_versions
+  C.make ~listing:none ~compare:P.compare_versions
     ~repositories:
       [
         {
@@ -135,7 +135,7 @@ let finds_the_maker () =
     }
   in
   let entries =
-    C.make ~categories:none ~compare:P.compare_versions
+    C.make ~listing:none ~compare:P.compare_versions
       ~repositories:
         [
           {
@@ -175,7 +175,8 @@ let kinds_from_what_is_provided () =
         | (App | Tool | Other), _ -> false)
   in
   let check name provides expected =
-    Alcotest.check kind name expected (C.kind_of (package ~provides name))
+    Alcotest.check kind name expected
+      (C.kind_of ~desktop:false (package ~provides name))
   in
   check "bento" [ "bento"; "app:Bento" ] App;
   check "git" [ "git"; "cmd:git"; "cmd:git_shell" ] Tool;
@@ -190,7 +191,7 @@ let kinds_from_what_is_provided () =
 let a_newer_offer_is_an_update () =
   only_on_haiku ();
   let entries =
-    C.make ~categories:none ~compare:P.compare_versions
+    C.make ~listing:none ~compare:P.compare_versions
       ~repositories:
         [
           {
@@ -224,13 +225,58 @@ let app_names_have_spaces () =
     (name [ "julius"; "app:caesar_iii" ]);
   Alcotest.(check (option string)) "none" None (name [ "git"; "cmd:git" ])
 
+let a_game_a_store_lists () =
+  let entries =
+    C.make
+      ~listing:(fun ?repository:_ name ->
+        match name with
+        | "julius" | "julius_devel" ->
+            {
+              title = Some "Caesar III";
+              desktop = true;
+              categories = [ C.Games ];
+            }
+        | _ -> C.unlisted)
+      ~compare:String.compare
+      ~repositories:
+        [
+          {
+            name = "far";
+            base_url = "";
+            identifier = "";
+            packages =
+              [ package "julius"; package "julius_devel"; package "fceumm" ];
+          };
+        ]
+      ~installed:[] ~saved:[]
+  in
+  let apps =
+    List.filter_map
+      (fun (e : C.entry) ->
+        match e.kind with App -> Some (C.title e) | Tool | Other -> None)
+      entries
+  in
+  Alcotest.check strings "an app, by its title there" [ "Caesar III" ] apps;
+  Alcotest.(check bool)
+    "found by it" true
+    (List.exists
+       (fun (e : C.entry) -> String.equal e.package.name "julius")
+       (C.search "caesar" entries))
+
 let category_name = function Some c -> C.category_name c | None -> "none"
 
 let filed_under_its_first () =
   let entries =
     C.make
-      ~categories:(fun ?repository:_ -> function
-        | "vlc" -> [ C.Audio; C.Video ] | "git" -> [ C.Development ] | _ -> [])
+      ~listing:(fun ?repository:_ name ->
+        {
+          C.unlisted with
+          categories =
+            (match name with
+            | "vlc" -> [ C.Audio; C.Video ]
+            | "git" -> [ C.Development ]
+            | _ -> []);
+        })
       ~compare:P.compare_versions
       ~repositories:
         [
@@ -256,7 +302,7 @@ let filed_under_its_first () =
 
 let none_given_none () =
   let entries =
-    C.make ~categories:none ~compare:P.compare_versions
+    C.make ~listing:none ~compare:P.compare_versions
       ~repositories:
         [
           {
@@ -356,7 +402,7 @@ let the_newest_of_several () =
   let zip ~version = [ package ~version "zip" ] in
   let check label expected repositories =
     match
-      C.make ~categories:none ~compare:String.compare ~repositories
+      C.make ~listing:none ~compare:String.compare ~repositories
         ~installed:(zip ~version:"1") ~saved:[]
     with
     | [ { package; source = Repository name; status; _ } ] ->
@@ -376,7 +422,7 @@ let the_newest_of_several () =
 
 let copies_kept () =
   let entries =
-    C.make ~categories:none ~compare:String.compare
+    C.make ~listing:none ~compare:String.compare
       ~repositories:
         [
           repository "here"
@@ -401,7 +447,7 @@ let copies_kept () =
 
 let saved_can_return () =
   let entries =
-    C.make ~categories:none ~compare:String.compare
+    C.make ~listing:none ~compare:String.compare
       ~repositories:[ repository "r" [ package "zip" ] ]
       ~installed:[ package "python" ]
       ~saved:
@@ -469,6 +515,7 @@ let () =
             kinds_from_what_is_provided;
           Alcotest.test_case "app names have spaces" `Quick
             app_names_have_spaces;
+          Alcotest.test_case "a game a store lists" `Quick a_game_a_store_lists;
         ] );
       ( "makers",
         [ Alcotest.test_case "from copyrights" `Quick makers_from_copyrights ]

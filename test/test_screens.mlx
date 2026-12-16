@@ -114,8 +114,15 @@ let load c () =
   Ok
     ( repositories,
       C.make
-        ~categories:(fun ?repository:_ -> function
-          | "git" -> [ C.Development ] | "airos_lame" -> [ C.Audio ] | _ -> [])
+        ~listing:(fun ?repository:_ name ->
+          {
+            C.unlisted with
+            categories =
+              (match name with
+              | "git" -> [ C.Development ]
+              | "airos_lame" -> [ C.Audio ]
+              | _ -> []);
+          })
         ~compare:String.compare ~repositories ~installed:c.installed
         ~saved:c.saved )
 

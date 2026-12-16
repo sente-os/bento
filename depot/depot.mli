@@ -1,5 +1,5 @@
 (** What a store shows of a package that its repository does not carry: its
-    categories, icon and screenshots, as a depot server gives them to
+    title, categories, icon and screenshots, as a depot server gives them to
     HaikuDepot, in the bulk files of Haiku's
     [src/apps/haikudepot/server/schema]. A server's files are kept in a folder
     of their own and read from there, so what was fetched last is shown until
@@ -29,17 +29,18 @@ val read : folder:string -> Package_kit.repository list -> t
 (** What {!update} fetched into [folder] for [repositories]. A file read before
     and unchanged since is not read again. *)
 
-val categories : t -> ?repository:string -> string -> Catalogue.category list
-(** The categories of the package of this name: for one of a repository, that
-    repository's alone, as HaikuPorts' [maps] is not ours; else the first
-    server's that knows it. HaikuDepot's [fonts] is none of Bento's. *)
+val listing : t -> ?repository:string -> string -> Catalogue.listing
+(** The title and categories of the package of this name, and whether it is a
+    desktop program: for one of a repository, that repository's alone, as
+    HaikuPorts' [maps] is not ours; else the first server's that knows it.
+    HaikuDepot's [fonts] is none of Bento's. *)
 
 val pictures : t -> ?repository:string -> string -> Catalogue.pictures
-(** The icon and the screenshots of the package, found as {!categories} finds
-    it, that are here already. *)
+(** The icon and the screenshots of the package, found as {!listing} finds it,
+    that are here already. *)
 
 val missing : t -> ?repository:string -> string -> (string * string) list
-(** The screenshots of the package, found as {!categories} finds it, still to
+(** The screenshots of the package, found as {!listing} finds it, still to
     fetch, each its URL and the file {!pictures} looks for it in. *)
 
 val gunzip : string -> (string, string) result

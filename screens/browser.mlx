@@ -425,10 +425,19 @@ let app_file (e : C.entry) =
       | exception Sys_error _ -> None)
   | (true | false), _ -> None
 
+(* Where Games looks for its native games, each in a folder named for its
+   package. *)
+let games_folder = "/boot/system/data/Games/games"
+
+let is_played_in_games (e : C.entry) =
+  C.is_installed e
+  && Sys.file_exists (Filename.concat games_folder e.package.name)
+
 (* The program Open starts: an installed app's, but Bento's own, which
-   runs already. *)
+   runs already, and Games for a game of its, which has no other way in. *)
 let program e =
   if String.equal e.C.package.name C.own then None
+  else if is_played_in_games e then Some (Filename.concat apps_folder "Games")
   else Option.map (Filename.concat apps_folder) (app_file e)
 
 let can_open e = Option.is_some (program e)
@@ -496,7 +505,10 @@ let icon_of m (e : C.entry) : Icon.source =
   match (app_file e, (pictures m e).icon, e.kind) with
   | Some file, _, App -> File (Filename.concat apps_folder file)
   | (Some _ | None), Some icon, _ -> Picture icon
-  | None, None, App -> Type "application/x-vnd.Be-elfexecutable"
+  | None, None, App -> (
+      match C.category e with
+      | Some Games -> Type "application/x-vnd.sente-game"
+      | Some _ | None -> Type "application/x-vnd.Be-elfexecutable")
   | (Some _ | None), None, Tool -> Type "application/x-vnd.Haiku-Terminal"
   | (Some _ | None), None, Other -> Type "application/x-vnd.haiku-package"
 

@@ -72,7 +72,7 @@ let load () =
       let store = store repositories in
       Ok
         ( repositories,
-          Catalogue.make ~categories:(Depot.categories store)
+          Catalogue.make ~listing:(Depot.listing store)
             ~compare:P.compare_versions ~repositories ~installed ~saved )
   | (Error _ as e), _ | _, (Error _ as e) -> e
 

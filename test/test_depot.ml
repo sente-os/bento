@@ -103,7 +103,8 @@ let serve at =
   at "/__pkg/all-sente_arm64-en.json.gz"
     (gzip
        {|{"info":{},"items":[
-          {"name":"ditty","pkgCategories":[{"code":"audio"}],
+          {"name":"ditty","isDesktop":true,"pkgCategories":[{"code":"audio"}],
+           "pkgVersions":[{"title":null},{"title":"Ditty"}],
            "pkgScreenshots":[{"code":"ditty-2","ordering":2},{"code":"ditty-1","ordering":1}]},
           {"name":"fontpack","pkgCategories":[{"code":"fonts"}],"pkgScreenshots":[]},
           {"name":"odd","pkgCategories":"none"}, 3]}|});
@@ -137,16 +138,22 @@ let a_package_categories_and_pictures () =
   let t = Depot.read ~folder repositories in
   Alcotest.(check names)
     "its category" [ "Audio" ]
-    (category_names (Depot.categories t "ditty"));
+    (category_names (Depot.listing t "ditty").categories);
   Alcotest.(check names)
     "fonts are none of Bento's" []
-    (category_names (Depot.categories t "fontpack"));
+    (category_names (Depot.listing t "fontpack").categories);
   Alcotest.(check names)
     "one not as it should be" []
-    (category_names (Depot.categories t "odd"));
+    (category_names (Depot.listing t "odd").categories);
   Alcotest.(check names)
     "a package it lacks" []
-    (category_names (Depot.categories t "nothing"));
+    (category_names (Depot.listing t "nothing").categories);
+  Alcotest.(check (pair (option string) bool))
+    "its title, and a desktop program" (Some "Ditty", true)
+    (let listing = Depot.listing t "ditty" in
+     (listing.title, listing.desktop));
+  Alcotest.(check bool)
+    "one not said to be" false (Depot.listing t "fontpack").desktop;
   let pictures = Depot.pictures t "ditty" in
   Alcotest.(check bool) "its icon" true (Option.is_some pictures.icon);
   Alcotest.(check names) "no screenshot yet" [] pictures.screenshots;
@@ -191,10 +198,11 @@ let each_repository_its_own () =
   let t = Depot.read ~folder repositories in
   Alcotest.(check names)
     "ours" [ "Audio" ]
-    (category_names (Depot.categories t ~repository:"Sente" "ditty"));
+    (category_names (Depot.listing t ~repository:"Sente" "ditty").categories);
   Alcotest.(check names)
     "HaikuPorts'" [ "Education" ]
-    (category_names (Depot.categories t ~repository:"HaikuPorts" "ditty"));
+    (category_names
+       (Depot.listing t ~repository:"HaikuPorts" "ditty").categories);
   Alcotest.(check bool)
     "ours, its icon" true
     (Option.is_some (Depot.pictures t ~repository:"Sente" "ditty").icon);
@@ -203,7 +211,7 @@ let each_repository_its_own () =
     (Option.is_some (Depot.pictures t ~repository:"HaikuPorts" "ditty").icon);
   Alcotest.(check names)
     "of no repository, the first server's" [ "Education" ]
-    (category_names (Depot.categories t "ditty"))
+    (category_names (Depot.listing t "ditty").categories)
 
 let another_repository_nothing () =
   let at, fetch = server () in
@@ -218,7 +226,7 @@ let another_repository_nothing () =
   let t = Depot.read ~folder repositories in
   Alcotest.(check names)
     "none of ours" []
-    (category_names (Depot.categories t "ditty"));
+    (category_names (Depot.listing t "ditty").categories);
   Alcotest.(check bool)
     "nor its packages fetched" false
     (Sys.file_exists (folder / "pkg.getsente.io" / "sente_arm64.json.gz"))
@@ -236,7 +244,7 @@ let a_failed_server_keeps_what_it_had () =
   Alcotest.(check names)
     "what it had" [ "Audio" ]
     (category_names
-       (Depot.categories (Depot.read ~folder repositories) "ditty"))
+       (Depot.listing (Depot.read ~folder repositories) "ditty").categories)
 
 let () =
   Alcotest.run "depot"

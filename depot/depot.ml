@@ -97,10 +97,14 @@ type category = { code : string } [@@deriving wiretype]
 type screenshot = { code : string; ordering : int [@default 0] }
 [@@deriving wiretype]
 
+type version = { title : string option } [@@deriving wiretype]
+
 type item = {
   name : string;
+  is_desktop : bool; [@default false]
   pkg_categories : category list; [@default []]
   pkg_screenshots : screenshot list; [@default []]
+  pkg_versions : version list; [@default []]
 }
 [@@deriving wiretype] [@@rename_all camel]
 
@@ -208,10 +212,7 @@ let update ~fetch ~folder repositories =
       | Error why -> Some (Printf.sprintf "%s: %s" server why))
     servers
 
-type package = {
-  categories : Catalogue.category list;
-  screenshots : string list;
-}
+type package = { listing : Catalogue.listing; screenshots : string list }
 
 type known = {
   server : string;
@@ -238,12 +239,18 @@ let category_of_code = function
   | "video" -> Some Catalogue.Video
   | _ -> None
 
-let package_of { pkg_categories; pkg_screenshots; _ } =
+let package_of { is_desktop; pkg_categories; pkg_screenshots; pkg_versions; _ }
+    =
   {
-    categories =
-      List.filter_map
-        (fun ({ code } : category) -> category_of_code code)
-        pkg_categories;
+    listing =
+      {
+        title = List.find_map (fun { title } -> title) pkg_versions;
+        desktop = is_desktop;
+        categories =
+          List.filter_map
+            (fun ({ code } : category) -> category_of_code code)
+            pkg_categories;
+      };
     screenshots =
       List.map
         (fun ({ code; _ } : screenshot) -> code)
@@ -294,8 +301,10 @@ let find ?repository t name =
         t
   | None -> List.find_map of_ t
 
-let categories t ?repository name =
-  match find ?repository t name with Some (_, p) -> p.categories | None -> []
+let listing t ?repository name =
+  match find ?repository t name with
+  | Some (_, p) -> p.listing
+  | None -> Catalogue.unlisted
 
 let shot_file k code = screenshots_folder k.folder k.server / (code ^ ".png")
 

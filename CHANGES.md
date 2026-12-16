@@ -14,6 +14,9 @@ screens.
   HaikuDepot's do: Haiku's for HaikuPorts, and pkg.getsente.io for Sente's.
 - What is being done, as "Installing Ditty", is said at the window's foot,
   with how far it has got, whatever page is shown.
+- The games of every repository are listed under Games, ready to install, as
+  its store marks them. One played in Sente's Games is opened there.
+- A package goes by its title in its store: "Caesar III", not "Julius".
 - Bento offers to reopen once it has updated itself.
 - The window narrows to one column of cards, and keeps its size and place
   between runs.
