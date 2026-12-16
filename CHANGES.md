@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- What is being done to an app, as "Installing", is said beside the page's
+  buttons, not in the middle of it.
 - Bento offers to reopen once it has updated itself: until then the version
   before goes on running.
 - A package that several repositories have is the newest of them, whatever

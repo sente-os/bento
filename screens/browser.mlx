@@ -1085,7 +1085,7 @@ let package_page m ~opened =
       <Wrap>
         <Label truncate=true>(summary ())</Label>
         <Row>
-          <Label>
+          <Label align=Right>
             (match task () with
             | Some { change; stage } -> stage_text change stage
             | None -> "")
