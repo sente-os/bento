@@ -326,6 +326,69 @@ let card_status m (e : C.entry) =
       | None, Updatable _ -> "Update available"
       | None, Available -> "")
 
+(* What the window's foot says is going on, and how far it has got: the change
+   of packages that has its turn, or else the work on air/OS. Only what fetches
+   has a bar, empty until it does and full once it has, and one change's
+   packages are all at one stage. *)
+let going_on m =
+  let under_way =
+    List.filter
+      (fun (_, t) ->
+        match t.stage with
+        | Waiting -> false
+        | Preparing | Checking | Downloading _ | Applying -> true)
+      (Names.bindings (R.get m.tasks))
+  in
+  match under_way with
+  | [] -> System_page.going_on m.system
+  | (name, { change; stage }) :: rest ->
+      let what =
+        match rest with
+        | [] ->
+            Option.fold ~none:name ~some:C.title (find name (R.get m.entries))
+        | _ :: _ -> Printf.sprintf "%d packages" (List.length under_way)
+      in
+      let doing = stage_text change Applying ^ " " ^ what in
+      let fetched part =
+        match change with
+        | Package_kit.Install | Update -> Some part
+        | Uninstall -> None
+      in
+      Some
+        (match stage with
+        | Waiting | Preparing -> (doing, fetched 0.)
+        | Checking -> (stage_text change stage, fetched 0.)
+        | Downloading { fraction; _ } ->
+            (stage_text change stage, fetched fraction)
+        | Applying -> (doing, fetched 1.))
+
+(* The window's foot, there while something goes on: under the page, which is
+   the shorter for it but does not move. Its text begins where the page's
+   does, and its bar ends where the page's buttons do: within the same margins,
+   and short of the page's scroll bar. *)
+module Foot = struct
+  (* As wide as Haiku makes it, which grows with the plain font. *)
+  let scroll_bar = 1.2
+
+  let make ~going_on () =
+    let part () = Option.bind (R.get going_on) snd in
+    <Frame height=(Exactly 2.4) valign=Middle>
+      <Row spacing=No_spacing margin_right=(Ems scroll_bar)>
+        <Row margin_left=Window_spacing margin_right=Window_spacing>
+          <Label truncate=true>
+            (Option.fold ~none:"" ~some:fst (R.get going_on))
+          </Label>
+          <Show when_=(Option.is_some (part ()))>
+            (fun () ->
+              <Frame width=(Exactly 18.)>
+                <Progress value=(Option.value (part ()) ~default:0.) />
+              </Frame>)
+          </Show>
+        </Row>
+      </Row>
+    </Frame>
+end
+
 (* What a card's button does. *)
 let card_change (e : C.entry) : Package_kit.change option =
   match e.status with
@@ -1042,12 +1105,6 @@ let package_page m ~opened =
     | Some { status = Updatable _; _ } -> true
     | Some { status = Installed _ | Available; _ } | None -> false
   in
-  let downloading () =
-    match task () with
-    | Some { stage = Downloading _; _ } -> true
-    | Some { stage = Waiting | Preparing | Checking | Applying; _ } | None ->
-        false
-  in
   R.create_effect (fun () ->
       Option.iter (fun (e : C.entry) -> fetch_screenshots m e) (R.get entry));
   let pictures =
@@ -1080,15 +1137,19 @@ let package_page m ~opened =
     </Banner>
     <Column margin=Window_spacing spacing=(Ems 1.)>
       (* As every section's head: what it is at the left, and what can be
-         done with it at the right, or under it in a narrow window, then how
-         that is going. *)
+         done with it at the right, or under it in a narrow window. How that
+         is going is at the window's foot, but for a wait for its turn, when
+         the foot tells of another's. *)
       <Wrap>
         <Label truncate=true>(summary ())</Label>
         <Row>
           <Label align=Right>
             (match task () with
-            | Some { change; stage } -> stage_text change stage
-            | None -> "")
+            | Some { change; stage = Waiting } -> stage_text change Waiting
+            | Some
+                { stage = Preparing | Checking | Downloading _ | Applying; _ }
+            | None ->
+                "")
           </Label>
           <Show when_=(doable ())>
             (fun () ->
@@ -1130,17 +1191,6 @@ let package_page m ~opened =
         </Row>
       </Wrap>
       <Separator />
-      <Show when_=(downloading ())>
-        (fun () ->
-          <Progress
-            value=(match task () with
-                  | Some { stage = Downloading { fraction; _ }; _ } -> fraction
-                  | Some
-                      { stage = Waiting | Preparing | Checking | Applying; _ }
-                  | None ->
-                      0.)
-          />)
-      </Show>
       <Show when_=(Names.mem (name ()) (R.get m.failures))>
         (fun () ->
           <Paragraph>
@@ -1682,14 +1732,22 @@ let make (computer : Computer.t) ~repositories ~entries () =
       <Sidebar lines=(R.get lines) selected on_select=(fun s -> go (Section s))
       />
       <Separator />
-      <Pages
-        shown=(match R.get place with
-              | Section (All | Installed | Updates | Category _ | Tools) -> 0
-              | Results -> 1
-              | Package _ -> 2
-              | System -> 3)>
-        sections results package system_page
-      </Pages>
+      <Column spacing=No_spacing>
+        <Pages
+          shown=(match R.get place with
+                | Section (All | Installed | Updates | Category _ | Tools) -> 0
+                | Results -> 1
+                | Package _ -> 2
+                | System -> 3)>
+          sections results package system_page
+        </Pages>
+        <Show when_=(Option.is_some (going_on m))>
+          (fun () ->
+            <Column spacing=No_spacing>
+              <Separator /> <Foot going_on=(going_on m) />
+            </Column>)
+        </Show>
+      </Column>
     </Row>
   </Window>;
   Window.while_ repositories_shown (fun () ->

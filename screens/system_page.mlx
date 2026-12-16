@@ -229,6 +229,20 @@ let work_text m =
   | Installing { doing = ""; _ } -> "Looking for the update…"
   | Installing { doing; _ } -> doing
 
+(* What the window's foot says of it, and how far it has got: paused, too, as
+   it goes on from there. *)
+let going_on m =
+  match R.get m.work with
+  | Installing _ ->
+      Some (work_text m, Some (Option.value (R.get m.got) ~default:0.))
+  | Changing doing -> Some (doing, None)
+  | Idle ->
+      if paused m then
+        Option.map
+          (fun got -> ("air/OS's update is paused", Some got))
+          (R.get m.got)
+      else None
+
 let name m = match newer m with Some r -> r.title | None -> installed m
 
 (* How the system stands, in a few words. *)
@@ -465,13 +479,6 @@ let page m =
        package's page. *)
     <Column margin=Window_spacing spacing=(Ems 1.)>
       (actions m)
-      <Show
-        when_=(match R.get m.work with
-              | Installing _ -> true
-              | Idle -> paused m && Option.is_some (R.get m.got)
-              | Changing _ -> false)>
-        (fun () -> <Progress value=(Option.value (R.get m.got) ~default:0.) />)
-      </Show>
       <Show when_=(not (String.equal (R.get m.problem) ""))>
         (fun () -> <Paragraph>(R.get m.problem)</Paragraph>)
       </Show>

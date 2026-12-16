@@ -26,6 +26,7 @@ type computer = {
   mutable plan : P.change -> string list -> P.plan;
   mutable save_fails : string option;
   mutable change_fails : string option;
+  mutable fetches : (P.progress -> unit) -> unit;  (** Before a change. *)
   mutable system : S.system option;
   mutable on_airos : bool;
   mutable found : (S.found, S.error) result;
@@ -56,6 +57,7 @@ let computer () =
     plan = simple;
     save_fails = None;
     change_fails = None;
+    fetches = (fun _on_progress -> ());
     on_airos = true;
     system = None;
     found = Ok (Newest { notes = "" });
@@ -74,6 +76,7 @@ let change c change names ~confirm ~on_progress =
   let plan = c.plan change names in
   if not (confirm plan) then Error `Declined
   else begin
+    c.fetches on_progress;
     on_progress P.Applying;
     match c.change_fails with
     | Some why -> Error (`Package_kit why)
@@ -333,6 +336,27 @@ let install_replacing_the_system =
       Headless.press t "Install";
       shows t "only an update of the system does";
       did t c [])
+
+let told_at_the_foot =
+  test "a download is told of whatever page is shown" ~with_:with_offer
+    (fun t c ->
+      let fetched, finish = Eio.Promise.create () in
+      c.fetches <-
+        (fun on_progress ->
+          on_progress
+            (Downloading { package = "zip-1-1-any.hpkg"; fraction = 0.5 });
+          Eio.Promise.await fetched);
+      opened t "zip";
+      hides t "progress";
+      Headless.press t "Install";
+      shows t "Downloading zip";
+      opened t "wifi";
+      shows t "Downloading zip";
+      shows t "progress";
+      Eio.Promise.resolve finish ();
+      hides t "progress";
+      hides t "Installing";
+      did t c [ "install zip" ])
 
 let change_that_fails =
   test "a change that fails says why, and can be tried again"
@@ -722,6 +746,7 @@ let () =
           asked_first;
           install_taking_away;
           install_replacing_the_system;
+          told_at_the_foot;
           change_that_fails;
           emptied_section;
         ] );

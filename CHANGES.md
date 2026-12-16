@@ -5,8 +5,9 @@
 - Screenshots on an app's page are sharp on a screen at 200%.
 - A new icon, a bento: rice, salmon, egg and greens in a lacquer box, drawn to
   Haiku's guidelines.
-- What is being done to an app, as "Installing", is said beside the page's
-  buttons, not in the middle of it.
+- What is being done, as "Installing Ditty", is said in a footer, with how far
+  it has got, whatever page is shown; a page no longer moves to make room for
+  it.
 - Bento offers to reopen once it has updated itself: until then the version
   before goes on running.
 - A package that several repositories have is the newest of them, whatever
