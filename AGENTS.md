@@ -18,12 +18,11 @@ They run on any system: what only Haiku has is stubs elsewhere
 ## Layout
 
 ```
-package_kit/    Package Kit for OCaml: repositories, installed packages,
-                changes; Games keeps a copy
 catalogue/      what the repositories offer: merged, searched, categories
+depot/          what a store shows of them, from depot servers in HaikuDepot's
+                format: Haiku's and pkg.getsente.io
 decision/       whether a change goes on
 saved/          copies of what is uninstalled
-remix/          the .remix file; remixes/ those opened
 system_update/  air/OS's releases; engine/ is System Updater's, in C++
 views/          pictures, buttons and galleries its pages are made of
 screens/        the window, on any Computer
@@ -32,16 +31,19 @@ tools/          changes from the shell
 test/           tests; test_screens.mlx uses the window on a computer that is
                 not there
 package/        its package's build, icons and launch jobs;
-                sente-os/packages builds it on Haiku
+                sente-os/packages builds it, on Linux
 ```
 
 ## Rules
 
-- It changes packages through Package Kit's `BPackageManager`, a private
-  header, as pkgman does: one change at a time, on a thread of its own, the
-  solver's plan answered before anything changes.
+- It changes packages through guitype's `Guitype_haiku.Package_kit`, which
+  Games uses too: one change at a time, the solver's plan answered before
+  anything changes.
 - `haiku`, `haiku_loader`, Bento and what these need are never uninstalled,
   nor taken or replaced by another change.
+- A package several repositories have is offered, and installed, at its newest
+  version, whatever their priorities.
+- It updates itself as any package, then offers to reopen.
 - What is uninstalled has a copy kept first, whole, in
   `/boot/system/non-packaged/data/Bento/Saved`, unless a repository on this
   computer offers it. Nothing deletes a copy.

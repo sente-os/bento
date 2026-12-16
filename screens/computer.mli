@@ -1,7 +1,7 @@
 (** The computer Bento runs on: all it reads of it and does to it, so that its
     screens can be tested with another. *)
 
-module P := Package_kit
+module P := Guitype_haiku.Package_kit
 module S := System_update
 
 type packages = {
@@ -19,6 +19,12 @@ type packages = {
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
   remove_repository : string -> (unit, P.error) result;
+  store : P.repository list -> Depot.t;
+      (** What a store shows of the repositories' packages, as last fetched;
+          {!load} files its entries by it. *)
+  fetch_store : P.repository list -> string list;
+      (** {!Depot.update}: fetches it anew, and is what went wrong. *)
+  fetch : Depot.fetch;
 }
 
 type system = {
@@ -38,24 +44,8 @@ type system = {
 }
 (** {!System_update}. *)
 
-type remixes = {
-  add : string -> (Remix.t, Remixes.error) result;
-  save : string -> Remix.t -> (unit, Remixes.error) result;
-  new_id : unit -> string;  (** No other remix's. *)
-  all : unit -> Remix.t list;
-  delete : Remix.t -> (unit, Remixes.error) result;
-  icon : Remix.t -> string option;
-  preview : Remix.t -> string option;
-  is_mine : Remix.t -> bool;  (** Whether it was made here. *)
-  keep : Remix.t -> (unit, Remixes.error) result;
-  changed : Remix.t -> (Remixes.changed, Remixes.error) result;
-  set_changed : Remix.t -> Remixes.changed -> (unit, Remixes.error) result;
-}
-(** {!Remixes}. *)
-
 type t = {
   packages : packages;
-  remixes : remixes;
   system : system;
   flag :
     string ->
@@ -68,7 +58,12 @@ type t = {
     string Guitype.Reactive.accessor
     * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
+  reopen : unit -> unit;  (** Ends Bento and opens the one installed now. *)
 }
 
-val this : mono_clock:_ Eio.Time.Mono.t -> t
-(** The one it runs on. *)
+val this :
+  mono_clock:_ Eio.Time.Mono.t ->
+  web:Guitype_web.t ->
+  reopen:(unit -> unit) ->
+  t
+(** The one it runs on; to [reopen] is the program's. *)

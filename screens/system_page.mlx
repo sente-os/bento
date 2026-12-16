@@ -180,25 +180,17 @@ let warn_unsettled m =
           ()
       then restart m
   | Some Did_not_start ->
-      Dialog.alert ~kind:Warning
-        ~text:(text "air/OS's update did not start: see what to do in Updates.")
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell ~kind:Warning
+        (text "air/OS's update did not start: see what to do in Updates.")
   | Some Cut_short ->
-      Dialog.alert ~kind:Warning
-        ~text:
-          (text
-             "Installing air/OS's update was cut short: see what to do in \
-              Updates.")
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell ~kind:Warning
+        (text
+           "Installing air/OS's update was cut short: see what to do in \
+            Updates.")
   | Some Older ->
-      Dialog.alert ~kind:Warning
-        ~text:
-          (text
-             "An older version of air/OS runs: choose which to keep in Updates.")
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell ~kind:Warning
+        (text
+           "An older version of air/OS runs: choose which to keep in Updates.")
   | Some Current | None -> ()
 
 (* What takes a restart to do, and the restart. *)
@@ -236,6 +228,20 @@ let work_text m =
   | Changing doing -> doing
   | Installing { doing = ""; _ } -> "Looking for the update…"
   | Installing { doing; _ } -> doing
+
+(* What the window's foot says of it, and how far it has got: paused, too, as
+   it goes on from there. *)
+let going_on m =
+  match R.get m.work with
+  | Installing _ ->
+      Some (work_text m, Some (Option.value (R.get m.got) ~default:0.))
+  | Changing doing -> Some (doing, None)
+  | Idle ->
+      if paused m then
+        Option.map
+          (fun got -> ("air/OS's update is paused", Some got))
+          (R.get m.got)
+      else None
 
 let name m = match newer m with Some r -> r.title | None -> installed m
 
@@ -441,14 +447,8 @@ let use m (v : V.t) =
                 (fun () -> R.set m.set_look Not_yet)
                 (m.computer.go_back v)))
   | true, Some Current ->
-      Dialog.alert
-        ~text:(v.title ^ " is no longer whole, so it cannot be started.")
-        ~buttons:[ ("OK", ()) ]
-        ()
-  | (true | false), _ ->
-      Dialog.alert ~text:"air/OS has a change to finish first."
-        ~buttons:[ ("OK", ()) ]
-        ()
+      Dialog.tell (v.title ^ " is no longer whole, so it cannot be started.")
+  | (true | false), _ -> Dialog.tell "air/OS has a change to finish first."
 
 let older m =
   Option.fold ~none:[]
@@ -479,30 +479,42 @@ let page m =
        package's page. *)
     <Column margin=Window_spacing spacing=(Ems 1.)>
       (actions m)
-      <Show
-        when_=(match R.get m.work with
-              | Installing _ -> true
-              | Idle -> paused m && Option.is_some (R.get m.got)
-              | Changing _ -> false)>
-        (fun () -> <Progress value=(Option.value (R.get m.got) ~default:0.) />)
-      </Show>
       <Show when_=(not (String.equal (R.get m.problem) ""))>
         (fun () -> <Paragraph>(R.get m.problem)</Paragraph>)
       </Show>
-      <Row spacing=(Ems 2.5)>
+      <Wrap spacing=(Ems 2.5)>
         <Column>
-          <Paragraph>(explanation m)</Paragraph>
+          (* One paragraph of the parts there are, as an empty one would
+             still take a line. *)
           <Paragraph>
-            (match (explanation m, newer m) with
-            | "", Some { notes = ""; _ } ->
-                "A new version of air/OS, in which only packages changed."
-            | "", Some _ -> "What's new in air/OS"
-            | _, None when not (String.equal (notes m) "") ->
-                "What's new in this version"
-            | "", None -> "The system this computer runs."
-            | _, (Some _ | None) -> "")
+            (String.concat "\n\n"
+               (List.filter
+                  (fun text -> not (String.equal text ""))
+                  [
+                    explanation m;
+                    (match (explanation m, newer m) with
+                    | "", Some { notes = ""; _ } ->
+                        "A new version of air/OS, in which only packages \
+                         changed."
+                    | "", Some _ -> "What's new in air/OS"
+                    | _, None when not (String.equal (notes m) "") ->
+                        "What's new in this version"
+                    | "", None -> "The system this computer runs."
+                    | _, (Some _ | None) -> "");
+                    notes m;
+                    (* Too long for the details beside, where it made a
+                       gap. *)
+                    release (fun r ->
+                        match r.packages with
+                        | [] -> ""
+                        | packages ->
+                            "Packages it changes: "
+                            ^ String.concat ", "
+                                (List.map
+                                   (fun (p : S.package) -> p.name)
+                                   packages));
+                  ]))
           </Paragraph>
-          <Paragraph>(notes m)</Paragraph>
           <Glue />
         </Column>
         <Column>
@@ -513,11 +525,6 @@ let page m =
             </Details.Item>
             <Details.Item name="Download">
               (release (fun r -> r.download))
-            </Details.Item>
-            <Details.Item name="Packages">
-              (release (fun r ->
-                   String.concat ", "
-                     (List.map (fun (p : S.package) -> p.name) r.packages)))
             </Details.Item>
             <Details.Item name="Revision">
               (Option.fold ~none:""
@@ -552,13 +559,15 @@ let page m =
           </Details>
           <Glue />
         </Column>
-      </Row>
+      </Wrap>
       <Show when_=(not (List.is_empty (older m)))>
         (fun () ->
           <Column>
             <Heading>"Older versions"</Heading>
             <For
-              layout=(Grid 18.) key=(fun (v : V.t) -> v.state) each=(older m)>
+              layout=(Bounded_grid { width = 18.; most_columns = 3 })
+              key=(fun (v : V.t) -> v.state)
+              each=(older m)>
               (fun version ->
                 let v () = (R.get version : V.t) in
                 <Tile icon on_click=(fun () -> use m (v ()))>

@@ -1,6 +1,8 @@
 (** What Bento offers: every package the repositories have, one entry a name,
     each marked with what is installed of it, and found by search. *)
 
+module Package_kit := Guitype_haiku.Package_kit
+
 type source =
   | Repository of string  (** Offered by the repository of this name. *)
   | Local  (** Installed, and offered by no repository. *)
@@ -14,23 +16,19 @@ type status =
           repository offers. *)
 
 type kind =
-  | App  (** A program with windows: it provides [app:]. *)
+  | App
+      (** A program with windows: it provides [app:], or a store says it is one,
+          as of a game that is started from another app. *)
   | Tool  (** A command-line tool: it provides [cmd:], and no [app:]. *)
   | Other
       (** What a person seldom installs alone: libraries, development files, the
           system itself, firmware, fonts. *)
 
-val kind_of : Package_kit.package -> kind
-(** What a package is, from what it provides and its name: development, debug
-    and source packages ([_devel], [_debuginfo], [_source]) and the system's
-    ([haiku], [haiku_*], [airos_*]) are [Other] whatever they provide. *)
-
-type entry = {
-  package : Package_kit.package;
-  source : source;
-  status : status;
-  kind : kind;
-}
+val kind_of : desktop:bool -> Package_kit.package -> kind
+(** What a package is, from whether a store lists it as a [desktop] program,
+    from what it provides and from its name: development, debug and source
+    packages ([_devel], [_debuginfo], [_source]) and the system's ([haiku],
+    [haiku_*], [airos_*]) are [Other] whatever they provide. *)
 
 type category =
   | Audio
@@ -47,16 +45,35 @@ type category =
       (** HaikuDepot's categories, which Haiku's depot server gives its
           packages. *)
 
+type listing = {
+  title : string option;  (** What it is called: ["Caesar III"]. *)
+  desktop : bool;  (** Whether it is a program a person opens. *)
+  categories : category list;
+}
+(** What a store says of a package, which the package does not. *)
+
+val unlisted : listing
+(** What is known of a package no store lists. *)
+
+type entry = {
+  package : Package_kit.package;
+  source : source;
+  status : status;
+  kind : kind;
+  listed_as : string option;  (** Its title in a store. *)
+  categories : category list;
+      (** HaikuDepot's, as a depot server gives them: the first is the one it is
+          filed under. *)
+}
+
 val categories : category list
 (** Every category, in HaikuDepot's order. *)
 
 val category_name : category -> string
 (** What a person reads: ["Internet & network"]. *)
 
-val category_of : string -> category option
-(** The category of the package of this name, for the apps and tools our
-    repositories offer; none for the rest. A stopgap until depot data gives each
-    package its categories. *)
+val category : entry -> category option
+(** The category an entry is filed under, its first. *)
 
 val app_name : Package_kit.package -> string option
 (** The name of the app a package installs, as its [app:] says, with spaces for
@@ -69,18 +86,21 @@ val makers : Package_kit.package -> string list
     ["2014-2026 HaikuArchives Team"]. *)
 
 val title : entry -> string
-(** What Bento calls an entry: its app's name, or else its package's, with a
-    capital: ["Caesar iii"], ["Git"]. *)
+(** What Bento calls an entry: its title in a store, or else its app's name or
+    its package's, with a capital: ["Caesar III"], ["Git"]. *)
 
 val make :
+  listing:(?repository:string -> string -> listing) ->
   compare:(string -> string -> int) ->
   repositories:Package_kit.repository list ->
   installed:Package_kit.package list ->
   saved:Package_kit.package list ->
   entry list
 (** The entries in order of name, versions ordered by [compare]
-    ([Package_kit.compare_versions]). A package offered by several repositories
-    is the first one's. *)
+    ([Package_kit.compare_versions]), each with the [listing] of its name, and
+    of its repository if it is one's. A package offered by several repositories
+    is the newest, whichever has it, as {!Package_kit.change} takes it: the
+    first one's if they are as new. *)
 
 val own : string
 (** The name of Bento's own package. *)

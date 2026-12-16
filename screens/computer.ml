@@ -1,4 +1,4 @@
-module P = Package_kit
+module P = Guitype_haiku.Package_kit
 module S = System_update
 
 type packages = {
@@ -13,6 +13,9 @@ type packages = {
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
   remove_repository : string -> (unit, P.error) result;
+  store : P.repository list -> Depot.t;
+  fetch_store : P.repository list -> string list;
+  fetch : Depot.fetch;
 }
 
 type system = {
@@ -30,23 +33,8 @@ type system = {
   set_settings : S.settings -> (unit, S.error) result;
 }
 
-type remixes = {
-  add : string -> (Remix.t, Remixes.error) result;
-  save : string -> Remix.t -> (unit, Remixes.error) result;
-  new_id : unit -> string;
-  all : unit -> Remix.t list;
-  delete : Remix.t -> (unit, Remixes.error) result;
-  icon : Remix.t -> string option;
-  preview : Remix.t -> string option;
-  is_mine : Remix.t -> bool;
-  keep : Remix.t -> (unit, Remixes.error) result;
-  changed : Remix.t -> (Remixes.changed, Remixes.error) result;
-  set_changed : Remix.t -> Remixes.changed -> (unit, Remixes.error) result;
-}
-
 type t = {
   packages : packages;
-  remixes : remixes;
   system : system;
   flag :
     string ->
@@ -59,19 +47,33 @@ type t = {
     string Guitype.Reactive.accessor
     * (string -> (unit, Guitype.Setting.error) result);
   wait : Mtime.Span.t -> unit;
+  reopen : unit -> unit;
 }
 
 let copies = "/boot/system/non-packaged/data/Bento/Saved"
 let installed_files = "/boot/system/packages"
+let depot () = Filename.concat (Guitype.Files.folder Cache) "Bento/Depot"
+let store repositories = Depot.read ~folder:(depot ()) repositories
+let timeout = Mtime.Span.(10 * min)
+
+let fetch web ~url file =
+  match Guitype_web.download web ~timeout ~url file with
+  | Ok Fetched -> Ok ()
+  | Ok Not_found -> Error ("the server has no " ^ url)
+  | Error (`Download why) -> Error why
+
+let fetch_store web repositories =
+  Depot.update ~fetch:(fetch web) ~folder:(depot ()) repositories
 
 let load () =
   match (P.repositories (), P.installed ()) with
   | Ok repositories, Ok installed ->
       let saved = P.files (Saved.files ~folder:copies) in
+      let store = store repositories in
       Ok
         ( repositories,
-          Catalogue.make ~compare:P.compare_versions ~repositories ~installed
-            ~saved )
+          Catalogue.make ~listing:(Depot.listing store)
+            ~compare:P.compare_versions ~repositories ~installed ~saved )
   | (Error _ as e), _ | _, (Error _ as e) -> e
 
 let change (change : P.change) names ~confirm ~on_progress =
@@ -86,44 +88,8 @@ let save names =
   Eio_unix.run_in_systhread (fun () ->
       Saved.save ~folder:copies ~installed:installed_files names)
 
-let remix_type = "application/x-vnd.sente-remix"
-
-let new_id () =
-  let bytes =
-    In_channel.with_open_bin "/dev/urandom" (fun random ->
-        Option.value (In_channel.really_input_string random 16) ~default:"")
-  in
-  String.concat ""
-    (List.map
-       (fun c -> Printf.sprintf "%02x" (Char.code c))
-       (List.of_seq (String.to_seq bytes)))
-
-let this ~mono_clock =
-  let folder =
-    Filename.concat (Guitype.Haiku.Folder.find Data) "Bento/Remixes"
-  in
+let this ~mono_clock ~web ~reopen =
   {
-    remixes =
-      {
-        add = Remixes.add ~folder;
-        save =
-          (fun path remix ->
-            Result.map
-              (fun () ->
-                (* Found out by its contents anyway. *)
-                match Guitype.Haiku.File_type.set ~type_:remix_type path with
-                | Ok () | Error _ -> ())
-              (Remixes.save path remix));
-        new_id;
-        all = (fun () -> Remixes.all ~folder);
-        delete = Remixes.delete ~folder;
-        icon = Remixes.icon ~folder;
-        preview = Remixes.preview ~folder;
-        is_mine = Remixes.is_mine ~folder;
-        keep = Remixes.keep ~folder;
-        changed = Remixes.changed ~folder;
-        set_changed = Remixes.set_changed ~folder;
-      };
     packages =
       {
         load;
@@ -132,6 +98,9 @@ let this ~mono_clock =
         refresh = P.refresh;
         add_repository = P.add_repository;
         remove_repository = P.remove_repository;
+        store;
+        fetch_store = fetch_store web;
+        fetch = fetch web;
       };
     system =
       {
@@ -151,4 +120,5 @@ let this ~mono_clock =
     flag = Guitype.Setting.flag;
     text = Guitype.Setting.text;
     wait = Eio.Time.Mono.sleep_span mono_clock;
+    reopen;
   }

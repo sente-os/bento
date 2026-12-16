@@ -1,3 +1,5 @@
 (library
  (name views)
- (libraries guitype))
+ (libraries guitype)
+ (preprocess
+  (pps ppx_guitype)))

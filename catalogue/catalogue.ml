@@ -1,4 +1,4 @@
-module P = Package_kit
+module P = Guitype_haiku.Package_kit
 
 type source = Repository of string | Local | Saved
 
@@ -9,7 +9,7 @@ type status =
 
 type kind = App | Tool | Other
 
-let kind_of (p : P.package) =
+let kind_of ~desktop (p : P.package) =
   let provides prefix = List.exists (String.starts_with ~prefix) p.provides in
   let system =
     String.equal p.name "haiku"
@@ -22,16 +22,9 @@ let kind_of (p : P.package) =
       [ "_devel"; "_debuginfo"; "_source" ]
   in
   if system || development then Other
-  else if provides "app:" then App
+  else if desktop || provides "app:" then App
   else if provides "cmd:" then Tool
   else Other
-
-type entry = {
-  package : P.package;
-  source : source;
-  status : status;
-  kind : kind;
-}
 
 type category =
   | Audio
@@ -45,6 +38,23 @@ type category =
   | Science
   | System
   | Video
+
+type listing = {
+  title : string option;
+  desktop : bool;
+  categories : category list;
+}
+
+let unlisted = { title = None; desktop = false; categories = [] }
+
+type entry = {
+  package : P.package;
+  source : source;
+  status : status;
+  kind : kind;
+  listed_as : string option;
+  categories : category list;
+}
 
 let categories =
   [
@@ -74,79 +84,9 @@ let category_name = function
   | System -> "System & utilities"
   | Video -> "Video"
 
-(* Until depot data names each package's categories, as Haiku's depot
-   server does, the apps and tools our two repositories offer. *)
-let category_table =
-  [
-    ("ditty", Audio);
-    ("amp", Audio);
-    ("cally", Productivity);
-    ("aircal", Productivity);
-    ("markdown", Productivity);
-    ("telly", Video);
-    ("airtime", Video);
-    ("airshot", Graphics);
-    ("spotty", System);
-    ("airtop", System);
-    ("airimager", System);
-    ("clipper", System);
-    ("dockbert", System);
-    ("secrets", System);
-    ("linuxvm", System);
-    ("timesync", System);
-    ("summit", Internet);
-    ("rclone", Internet);
-    ("corsixth", Games);
-    ("ioquake3", Games);
-    ("openttd", Games);
-    ("cmake", Development);
-    ("nodejs22", Development);
-    ("postgresql18", Development);
-    ("docker_cli", Development);
-    ("games", Games);
-    ("julius", Games);
-    ("half_life", Games);
-    ("xash3d", Games);
-    ("binutils", Development);
-    ("gcc", Development);
-    ("make", Development);
-    ("m4", Development);
-    ("ocaml", Development);
-    ("dune", Development);
-    ("opam", Development);
-    ("git", Development);
-    ("pkgconf", Development);
-    ("patch", Development);
-    ("diffutils", Development);
-    ("python3.12", Development);
-    ("bash", System);
-    ("coreutils", System);
-    ("findutils", System);
-    ("grep", System);
-    ("sed", System);
-    ("gawk", System);
-    ("tar", System);
-    ("gzip", System);
-    ("bzip2", System);
-    ("xz", System);
-    ("zstd", System);
-    ("less", System);
-    ("nano", System);
-    ("bento", System);
-    ("userland_fs", System);
-    ("openssh", Internet);
-    ("smbfs", Internet);
-    ("wpa_supplicant", Internet);
-    ("airos_curl", Internet);
-    ("weather", Internet);
-    ("airos_lame", Audio);
-    ("rock5_ffmpeg", Video);
-    ("dav1d", Video);
-  ]
+let category e = match e.categories with c :: _ -> Some c | [] -> None
 
-let category_of name = List.assoc_opt name category_table
-
-let app_name (p : Package_kit.package) =
+let app_name (p : P.package) =
   List.find_map
     (fun provide ->
       match String.split_on_char ':' provide with
@@ -164,7 +104,7 @@ let is_years word =
 let is_notice word =
   List.mem (String.lowercase_ascii word) [ ""; "copyright"; "(c)"; "\u{00A9}" ]
 
-let makers (p : Package_kit.package) =
+let makers (p : P.package) =
   List.filter_map
     (fun copyright ->
       let words = String.split_on_char ' ' copyright in
@@ -174,8 +114,11 @@ let makers (p : Package_kit.package) =
     p.copyrights
 
 let title e =
-  String.capitalize_ascii
-    (Option.value (app_name e.package) ~default:e.package.name)
+  match e.listed_as with
+  | Some title -> title
+  | None ->
+      String.capitalize_ascii
+        (Option.value (app_name e.package) ~default:e.package.name)
 
 let own = "bento"
 
@@ -198,7 +141,19 @@ let to_save ~is_local entries names =
 let is_installed e =
   match e.status with Installed _ | Updatable _ -> true | Available -> false
 
-let make ~compare ~repositories ~installed ~saved =
+let make ~(listing : ?repository:string -> string -> listing) ~compare
+    ~repositories ~installed ~saved =
+  let entry ?repository ~source ~status (p : P.package) =
+    let { title; desktop; categories } = listing ?repository p.name in
+    {
+      package = p;
+      source;
+      status;
+      kind = kind_of ~desktop p;
+      listed_as = title;
+      categories;
+    }
+  in
   let versions = Hashtbl.create 256 in
   List.iter
     (fun (p : P.package) -> Hashtbl.replace versions p.name p.version)
@@ -210,37 +165,35 @@ let make ~compare ~repositories ~installed ~saved =
     | Some version -> Installed { version }
     | None -> Available
   in
-  let entries = Hashtbl.create 1024 in
+  let offers = Hashtbl.create 1024 in
   List.iter
     (fun (r : P.repository) ->
       List.iter
         (fun (p : P.package) ->
-          if not (Hashtbl.mem entries p.name) then
-            Hashtbl.add entries p.name
-              {
-                package = p;
-                source = Repository r.name;
-                status = status_of p;
-                kind = kind_of p;
-              })
+          match Hashtbl.find_opt offers p.name with
+          | Some (_, (held : P.package))
+            when compare p.version held.version <= 0 ->
+              ()
+          | Some _ | None -> Hashtbl.replace offers p.name (r, p))
         r.packages)
     repositories;
+  let entries = Hashtbl.create 1024 in
+  Hashtbl.iter
+    (fun name ((r : P.repository), p) ->
+      Hashtbl.add entries name
+        (entry ~repository:r.name ~source:(Repository r.name)
+           ~status:(status_of p) p))
+    offers;
   List.iter
     (fun (p : P.package) ->
       if not (Hashtbl.mem entries p.name) then
         Hashtbl.add entries p.name
-          {
-            package = p;
-            source = Local;
-            status = Installed { version = p.version };
-            kind = kind_of p;
-          })
+          (entry ~source:Local ~status:(Installed { version = p.version }) p))
     installed;
   List.iter
     (fun (p : P.package) ->
       let offer () =
-        Hashtbl.replace entries p.name
-          { package = p; source = Saved; status = Available; kind = kind_of p }
+        Hashtbl.replace entries p.name (entry ~source:Saved ~status:Available p)
       in
       match Hashtbl.find_opt entries p.name with
       | None -> offer ()
@@ -276,7 +229,8 @@ let words query =
 let searched e =
   String.lowercase_ascii
     (String.concat " "
-       ((e.package.name :: Option.to_list (app_name e.package))
+       (e.package.name
+        :: (Option.to_list (app_name e.package) @ Option.to_list e.listed_as)
        @ (e.package.summary :: makers e.package)))
 
 let finds query e =

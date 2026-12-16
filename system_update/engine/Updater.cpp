@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <syslog.h>  // Sente: Log's lines go there
 #include <time.h>
 #include <unistd.h>
 
@@ -193,7 +194,9 @@ Updater::Log(const char* format, ...)
 	line.SetToFormatVarArgs(format, args);
 	va_end(args);
 
-	fprintf(stderr, "SystemUpdater: %s\n", line.String());
+	// Sente: to the system's log, which Bento's program opened, as its
+	// own lines read, rather than to a standard error no one sees.
+	syslog(LOG_INFO, "info bento.system_update: %s", line.String());
 
 	SystemState::EnsureDirectory(kStateDirectory);
 	if (FILE* file = fopen(kLogFile, "a")) {

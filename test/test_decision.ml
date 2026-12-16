@@ -1,3 +1,4 @@
+module Package_kit = Guitype_haiku.Package_kit
 module D = Decision
 
 let show : D.t -> string = function
@@ -63,24 +64,6 @@ let uninstalls () =
      a] [Uninstall all 3]"
     Uninstall [ "a" ] ~install:[] ~uninstall:[ "a"; "b"; "c" ]
 
-let by_a_remix () =
-  let may name = D.remix_can_uninstall name in
-  Alcotest.(check (list string))
-    "only these"
-    [ "airtime"; "docker_cli" ]
-    (List.filter may
-       [
-         "airtime";
-         "haiku";
-         "bento";
-         "openssh";
-         "haiku_datatranslators";
-         "airos_curl";
-         "intel_wifi_firmwares";
-         "wpa_supplicant";
-         "docker_cli";
-       ])
-
 let check_kept () =
   check "asked for" "refuse: haiku cannot be uninstalled: the system needs it."
     Uninstall [ "haiku" ] ~install:[] ~uninstall:[ "haiku" ];
@@ -128,7 +111,6 @@ let () =
           Alcotest.test_case "to update" `Quick updates;
           Alcotest.test_case "that takes what is kept" `Quick buttons;
           Alcotest.test_case "to uninstall" `Quick uninstalls;
-          Alcotest.test_case "by a remix" `Quick by_a_remix;
           QCheck_alcotest.to_alcotest never;
         ] );
     ]

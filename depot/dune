@@ -1,0 +1,5 @@
+(library
+ (name depot)
+ (libraries catalogue guitype.haiku wiretype zipc unix)
+ (preprocess
+  (pps ppx_wiretype)))

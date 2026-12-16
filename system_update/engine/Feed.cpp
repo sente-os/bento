@@ -31,8 +31,11 @@
 using namespace BPrivate::Network;
 
 
-// a transfer that has not moved for this long is given up
-static const bigtime_t kStallTimeout = 60000000;
+// Sente: a transfer that has not moved for this long is given up; a minute in
+// air/OS's, where stopping one took no time
+static const bigtime_t kStallTimeout = 30000000;
+// Sente: and the answer that tells the time, for this long
+static const bigtime_t kTimeProbeTimeout = 15000000;
 // how often a transfer that failed on the way is tried in all
 static const int32 kAttempts = 5;
 
@@ -61,6 +64,24 @@ is_transient(status_t error)
 }
 
 
+/*!	Sente: waits for a request's thread, which alone touches its connection.
+	BHttpRequest::Stop() closes it from this one, and air/OS since December
+	2026 then frees what the other is reading with. BUrlRequest's only tells
+	the thread to end: it does at the next bytes, or at the timeout the
+	request was given.
+*/
+static void
+wait_for_request(BUrlRequest* request, thread_id thread,
+	const Fetcher& fetcher)
+{
+	while (wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT, 500000, NULL)
+			== B_TIMED_OUT) {
+		if (fetcher.IsCancelled())
+			request->BUrlRequest::Stop();
+	}
+}
+
+
 DownloadListener::~DownloadListener()
 {
 }
@@ -74,40 +95,22 @@ public:
 	Listener(DownloadListener* listener, off_t rangeStart)
 		:
 		fListener(listener),
-		fRangeStart(rangeStart),
-		fLastActivity(system_time())
+		fRangeStart(rangeStart)
 	{
 	}
 
 	virtual void DownloadProgress(BUrlRequest*, off_t bytesReceived,
 		off_t bytesTotal)
 	{
-		fLastActivity = system_time();
 		if (fListener != NULL) {
 			fListener->DownloadProgress(fRangeStart + bytesReceived,
 				bytesTotal > 0 ? fRangeStart + bytesTotal : -1);
 		}
 	}
 
-	virtual void BytesWritten(BUrlRequest*, size_t)
-	{
-		fLastActivity = system_time();
-	}
-
-	virtual void HeadersReceived(BUrlRequest*)
-	{
-		fLastActivity = system_time();
-	}
-
-	bigtime_t LastActivity() const
-	{
-		return fLastActivity;
-	}
-
 private:
 	DownloadListener*	fListener;
 	off_t				fRangeStart;
-	volatile bigtime_t	fLastActivity;
 };
 
 
@@ -117,7 +120,6 @@ private:
 Fetcher::Fetcher()
 	:
 	fCancelled(0),
-	fRequest(NULL),
 	fServerTime(0)
 {
 }
@@ -158,9 +160,6 @@ void
 Fetcher::Cancel()
 {
 	atomic_set(&fCancelled, 1);
-	BUrlRequest* request = (BUrlRequest*)fRequest;
-	if (request != NULL)
-		request->Stop();
 }
 
 
@@ -296,18 +295,12 @@ Fetcher::FetchServerTime(const BString& url)
 	http->SetMethod(B_HTTP_HEAD);
 	http->SetFollowLocation(false);
 	http->SetDiscardData(true);
+	http->SetTimeout(kTimeProbeTimeout);
 
 	time_t serverTime = 0;
-	fRequest = request;
 	thread_id thread = request->Run();
 	if (thread >= 0) {
-		// a few seconds at most
-		bigtime_t until = system_time() + 15000000;
-		while (wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT, 500000, NULL)
-				== B_TIMED_OUT) {
-			if (IsCancelled() || system_time() > until)
-				request->Stop();
-		}
+		wait_for_request(request, thread, *this);
 		const BHttpResult* result = dynamic_cast<const BHttpResult*>(
 			&request->Result());
 		if (result != NULL) {
@@ -315,7 +308,6 @@ Fetcher::FetchServerTime(const BString& url)
 				result->Headers().HeaderValue("Date"));
 		}
 	}
-	fRequest = NULL;
 	delete request;
 	if (serverTime > 0)
 		fServerTime = serverTime;
@@ -366,25 +358,15 @@ Fetcher::_Fetch(const BString& url, BDataIO* output, off_t rangeStart,
 			http->SetRangeStart(rangeStart);
 	}
 
-	fRequest = request;
+	request->SetTimeout(kStallTimeout);
 	thread_id thread = request->Run();
 	if (thread < 0) {
-		fRequest = NULL;
 		delete request;
 		_error.SetToFormat("cannot start the transfer: %s", strerror(thread));
 		return thread;
 	}
 
-	bool stalled = false;
-	while (wait_for_thread_etc(thread, B_RELATIVE_TIMEOUT, 1000000, NULL)
-			== B_TIMED_OUT) {
-		if (!stalled && system_time() - listener.LastActivity()
-				> kStallTimeout) {
-			stalled = true;
-			request->Stop();
-		}
-	}
-	fRequest = NULL;
+	wait_for_request(request, thread, *this);
 
 	status_t error = request->Status();
 	uint16 code = 0;
@@ -403,8 +385,8 @@ Fetcher::_Fetch(const BString& url, BDataIO* output, off_t rangeStart,
 		_error = "cancelled";
 		return B_CANCELED;
 	}
-	if (stalled) {
-		_error.SetToFormat("%s: no data for a minute", url.String());
+	if (error == B_WOULD_BLOCK || error == B_TIMED_OUT) {
+		_error.SetToFormat("%s: no data for half a minute", url.String());
 		return B_DEV_TIMEOUT;
 	}
 	// An error answer stops the request (SetStopOnError()), which then

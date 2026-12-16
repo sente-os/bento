@@ -4,11 +4,12 @@
   guitype
   views
   catalogue
+  depot
+  logs
   decision
   saved
-  remix
-  remixes
-  package_kit
+  guitype.haiku
+  guitype-web
   system_update
   eio
   eio.unix

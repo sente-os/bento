@@ -5,10 +5,6 @@ resource app_signature "application/x-vnd.sente-bento";
 
 resource app_flags B_SINGLE_LAUNCH;
 
-resource file_types message {
-	"types" = "application/x-vnd.sente-remix"
-};
-
 resource app_version {
 	major  = 0,
 	middle = 1,

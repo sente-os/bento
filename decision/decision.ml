@@ -1,4 +1,4 @@
-module P = Package_kit
+module P = Guitype_haiku.Package_kit
 
 type t =
   | Go
@@ -11,16 +11,6 @@ let keeps = [ "bento"; "haiku"; "haiku_loader" ]
    they are packages like any. *)
 let system = [ "haiku"; "haiku_loader" ]
 let can_uninstall name = not (List.mem name keeps)
-
-let repairs =
-  [ "bash"; "ca_root_certificates"; "coreutils"; "openssh"; "wpa_supplicant" ]
-
-let remix_can_uninstall name =
-  can_uninstall name
-  && (not (List.mem name repairs))
-  && (not (String.starts_with ~prefix:"haiku_" name))
-  && (not (String.starts_with ~prefix:"airos_" name))
-  && not (String.ends_with ~suffix:"_firmwares" name)
 
 let and_list names =
   match List.rev names with
