@@ -1086,9 +1086,8 @@ let version_text (e : C.entry) =
 
 (* The page of the package named by [opened], as Games sets out a game's:
    its icon and name over its picture, or the wallpaper; what can be
-   done with it; what it says of itself beside what it is in facts; then
-   its screenshots. Built once, its controls follow whichever package that
-   is. *)
+   done with it; what it says of itself, and its screenshots, beside what it
+   is in facts. Built once, its controls follow whichever package that is. *)
 let package_page m ~opened =
   let entry =
     R.create_memo (fun () ->
@@ -1199,8 +1198,8 @@ let package_page m ~opened =
                (Names.find_opt (name ()) (R.get m.failures)))
           </Paragraph>)
       </Show>
-      (* The description beside the details, as Games' game page, and above
-         them in a narrow window. *)
+      (* The description and the screenshots beside the details, as Games' game
+         page, and above them in a narrow window. *)
       <Wrap spacing=(Ems 2.5)>
         <Column>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
@@ -1208,6 +1207,7 @@ let package_page m ~opened =
             (field (fun e ->
                  match e.package.urls with url :: _ -> url | [] -> ""))
           </Label>
+          <Gallery files=(R.get pictures).screenshots />
           <Glue />
         </Column>
         <Details>
@@ -1236,7 +1236,6 @@ let package_page m ~opened =
           </Details.Item>
         </Details>
       </Wrap>
-      <Gallery title=(field title) files=(R.get pictures).screenshots />
     </Column>
   </Scroll>
 

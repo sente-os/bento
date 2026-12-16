@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- Screenshots on an app's page are sharp on a screen at 200%.
+- Screenshots on an app's page are sharp on a screen at 200%, and sit under
+  its description, beside its details.
+- A screenshot opens large in a window without a border, with arrows to the
+  others. Escape or a click outside it closes it, and the page stays.
 - A new icon, a bento: rice, salmon, egg and greens in a lacquer box, drawn to
   Haiku's guidelines.
 - What is being done, as "Installing Ditty", is said in a footer, with how far
