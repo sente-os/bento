@@ -1,5 +1,28 @@
 # Changes
 
+## 0.3.0 (2026-12-19)
+
+An update of air/OS can be discarded, and its page holds still while it works.
+
+### New
+
+- A paused update of air/OS can be discarded: Discard, beside Resume,
+  deletes what it had downloaded, and the update is there to begin again.
+
+### Fixed
+
+- The picture at the head of an app's page shows whole, whatever the window's
+  width: its top and bottom were cut in a wide one.
+- A game its store has no icon of shows a program's, where it showed none.
+- The games played in Sente's Games are found and installed there alone, as
+  its emulators are, and no longer listed here as apps.
+- air/OS's page keeps its buttons in place while it works, disabled: they
+  went and came back, and what is under them jumped up and down.
+- air/OS unticked among the updates stays unticked, and Update leaves it
+  out: it was ticked again at once, and updated with the rest.
+- air/OS's update says how far it has got once, at the window's foot, not
+  on its page too.
+
 ## 0.2.0 (2026-12-16)
 
 The store shows what each app's own pages hold, and the window fits narrower

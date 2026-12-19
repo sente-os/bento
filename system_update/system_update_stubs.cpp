@@ -14,8 +14,10 @@
 
 #include <airos_boot_control.h>
 
+#include <filesystem>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <dirent.h>
@@ -467,6 +469,30 @@ value system_update_keep(value unit) {
   {
     Work work;
     result = work.updater.RemoveFailedUpdate(error);
+  }
+  caml_acquire_runtime_system();
+  CAMLreturn(outcome_of(result, error, false));
+}
+
+// What a stopped update had downloaded, deleted.
+value system_update_discard(value unit) {
+  CAMLparam1(unit);
+  caml_release_runtime_system();
+  BString error;
+  status_t result = B_OK;
+  {
+    std::lock_guard<std::mutex> stop(working_lock);
+    if (working != nullptr) {
+      result = B_BUSY;
+      error = "An update is being installed.";
+    } else {
+      std::error_code failed;
+      std::filesystem::remove_all(kDownloadsDirectory, failed);
+      if (failed) {
+        result = B_ERROR;
+        error.SetToFormat("cannot delete %s: %s", kDownloadsDirectory, failed.message().c_str());
+      }
+    }
   }
   caml_acquire_runtime_system();
   CAMLreturn(outcome_of(result, error, false));

@@ -199,6 +199,10 @@ let then_restart m doing f =
 
 let keep m doing = in_turn m (Changing doing) m.computer.keep_running
 
+let discard m =
+  in_turn m (Changing "Discarding the download…") (fun () ->
+      Result.map (fun () -> R.set m.set_got None) (m.computer.discard ()))
+
 let current_version m =
   match R.get m.system with
   | None -> None
@@ -358,18 +362,35 @@ let actions m =
         false
   in
   let idle () = is_idle m in
+  let installing () =
+    match R.get m.work with Installing _ -> true | Idle | Changing _ -> false
+  in
+  (* A button that cannot be pressed now stays, disabled, as the others
+     here do: the row keeps its height, and the page under it its place. *)
   <Row>
-    <Show when_=(Option.is_some (newer m) && idle ())>
+    <Show when_=(Option.is_some (newer m) && not (installing ()))>
       (fun () ->
-        <Button on_click=(fun () -> Option.iter (install m) (newer m))>
+        <Button
+          enabled=(idle ())
+          on_click=(fun () -> Option.iter (install m) (newer m))>
           (if paused m then "Resume" else "Update")
         </Button>)
     </Show>
-    <Show
-      when_=(match R.get m.work with
-            | Installing { stoppable; _ } -> stoppable
-            | Idle | Changing _ -> false)>
-      (fun () -> <Button on_click=m.computer.cancel>"Pause"</Button>)
+    <Show when_=(paused m && not (installing ()))>
+      (fun () ->
+        <Button enabled=(idle ()) on_click=(fun () -> discard m)>
+          "Discard"
+        </Button>)
+    </Show>
+    <Show when_=(installing ())>
+      (fun () ->
+        <Button
+          enabled=(match R.get m.work with
+                  | Installing { stoppable; _ } -> stoppable
+                  | Idle | Changing _ -> false)
+          on_click=m.computer.cancel>
+          "Pause"
+        </Button>)
     </Show>
     <Show when_=(is V.Restart_needed)>
       (fun () ->
@@ -411,16 +432,15 @@ let actions m =
           "Restart into the current version"
         </Button>)
     </Show>
-    <Show when_=(is V.Current && Option.is_none (newer m) && idle ())>
+    <Show when_=(is V.Current && Option.is_none (newer m))>
       (fun () ->
-        <Button enabled=(not (looking m)) on_click=(fun () -> look m)>
+        <Button
+          enabled=(idle () && not (looking m)) on_click=(fun () -> look m)>
           "Look for a new version"
         </Button>)
     </Show>
     <Label truncate=true>
-      (if not (idle ()) then work_text m
-       else if looking m then "Looking for a new version…"
-       else "")
+      (if idle () && looking m then "Looking for a new version…" else "")
     </Label>
     <Glue />
   </Row>

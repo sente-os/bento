@@ -38,6 +38,7 @@ type system = {
   go_back : S.Version.t -> (unit, S.error) result;
   retry : unit -> (unit, S.error) result;
   keep_running : unit -> (unit, S.error) result;
+  discard : unit -> (unit, S.error) result;
   restart : unit -> (unit, S.error) result;
   settings : unit -> S.settings;
   set_settings : S.settings -> (unit, S.error) result;

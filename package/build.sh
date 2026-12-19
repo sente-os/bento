@@ -1,9 +1,9 @@
 #!/bin/bash
-NAME=bento VERSION=0.2.0 REVISION=1
-SUMMARY="Bento, which installs apps and tools from your repositories"
-DESCRIPTION="Finds what the configured repositories offer as you type, and \
-installs or uninstalls it with what it needs, as pkgman does: in the \
-background, one change at a time, while you browse."
+NAME=bento VERSION=0.3.0 REVISION=1
+SUMMARY="A software centre"
+DESCRIPTION="Find, install and manage software from your repositories. \
+Browse apps and tools, see their details and screenshots, and choose which \
+updates to install."
 CATEGORIES="systemandutilities"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://getsente.io"

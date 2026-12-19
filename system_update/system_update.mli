@@ -66,6 +66,10 @@ val install : string -> (unit, [> error | `Cancelled ]) result
 
 val cancel : unit -> unit
 
+val discard : unit -> (unit, [> error ]) result
+(** Deletes what an {!install} that was stopped had downloaded, so the next
+    begins anew. An error while one runs. *)
+
 type progress = {
   doing : string;
   fraction : float option;  (** From 0 to 1. *)
