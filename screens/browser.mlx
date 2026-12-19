@@ -425,19 +425,10 @@ let app_file (e : C.entry) =
       | exception Sys_error _ -> None)
   | (true | false), _ -> None
 
-(* Where Games looks for its native games, each in a folder named for its
-   package. *)
-let games_folder = "/boot/system/data/Games/games"
-
-let is_played_in_games (e : C.entry) =
-  C.is_installed e
-  && Sys.file_exists (Filename.concat games_folder e.package.name)
-
 (* The program Open starts: an installed app's, but Bento's own, which
-   runs already, and Games for a game of its, which has no other way in. *)
+   runs already. *)
 let program e =
   if String.equal e.C.package.name C.own then None
-  else if is_played_in_games e then Some (Filename.concat apps_folder "Games")
   else Option.map (Filename.concat apps_folder) (app_file e)
 
 let can_open e = Option.is_some (program e)
@@ -505,10 +496,7 @@ let icon_of m (e : C.entry) : Icon.source =
   match (app_file e, (pictures m e).icon, e.kind) with
   | Some file, _, App -> File (Filename.concat apps_folder file)
   | (Some _ | None), Some icon, _ -> Picture icon
-  | None, None, App -> (
-      match C.category e with
-      | Some Games -> Type "application/x-vnd.sente-game"
-      | Some _ | None -> Type "application/x-vnd.Be-elfexecutable")
+  | None, None, App -> Type "application/x-vnd.Be-elfexecutable"
   | (Some _ | None), None, Tool -> Type "application/x-vnd.Haiku-Terminal"
   | (Some _ | None), None, Other -> Type "application/x-vnd.haiku-package"
 
@@ -705,7 +693,8 @@ let shown_in section ~libraries entries =
       | Other -> libraries || same_section section Updates)
 
 (* The system's icons for each section, as Haiku draws those things; Games'
-   own for games. *)
+   own for games, as the system has none, and a program's without it: a type
+   only Games knows would draw nothing. *)
 let section_icon m : section -> Icon.source = function
   | All -> Type "application/x-vnd.haiku-package"
   | Installed -> Type "application/x-vnd.Be-volume"
@@ -717,7 +706,7 @@ let section_icon m : section -> Icon.source = function
   | Category Games -> (
       match find "games" (R.get m.entries) with
       | Some e -> icon_of m e
-      | None -> Type "application/x-vnd.sente-game")
+      | None -> Type "application/x-vnd.Be-elfexecutable")
   | Category Graphics -> Type "image"
   | Category Internet -> Type "text/html"
   | Category Productivity -> Type "application/x-vnd.Haiku-StyledEdit"
@@ -776,15 +765,11 @@ let keep_flag set answer =
 
 let keep_text = keep_flag
 
-(* air/OS among the updates skipped, by a name no package has. *)
-let system_name = "air/OS"
-
 (* The section the sidebar has selected, as tiles: apps,
    then command-line tools, and for updates the rest, with Update all. *)
-let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
+let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
+    ~on_system =
   let skipped_now () = skipped_of (R.get (fst skipped)) in
-  (* What an update would bring: a package's version, or air/OS's
-     release. *)
   let is_skipped name version =
     List.exists
       (fun (n, v) -> String.equal n name && String.equal v version)
@@ -793,15 +778,10 @@ let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
   (* Kept only for what is still offered: a newer one is ticked again. *)
   let set_skipped name version yes =
     let offered (n, v) =
-      (String.equal n system_name
-      &&
-      match System_page.newer m.system with
-      | Some r -> String.equal v r.title
-      | None -> false)
-      || List.exists
-           (fun (e : C.entry) ->
-             String.equal e.package.name n && String.equal e.package.version v)
-           (updatable (R.get m.entries))
+      List.exists
+        (fun (e : C.entry) ->
+          String.equal e.package.name n && String.equal e.package.version v)
+        (updatable (R.get m.entries))
     in
     let others =
       List.filter
@@ -817,14 +797,18 @@ let section_page m ~section ~libraries ~skipped ~on_open ~on_system =
   let on_choose (e : C.entry) yes =
     set_skipped e.package.name e.package.version yes
   in
+  (* air/OS's release left unticked, by its id, a text of its own: a
+     release's words are its feed's, and may hold what parts the packages'
+     pairs. A newer one is ticked again. *)
   let system_chosen () =
     match System_page.newer m.system with
-    | Some r -> not (is_skipped system_name r.title)
+    | Some r -> not (String.equal r.id (R.get (fst skipped_system)))
     | None -> false
   in
   let choose_system yes =
     Option.iter
-      (fun (r : System_update.release) -> set_skipped system_name r.title yes)
+      (fun (r : System_update.release) ->
+        keep_text (snd skipped_system) (if yes then "" else r.id))
       (System_page.newer m.system)
   in
   let all =
@@ -1536,6 +1520,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
   in
   let libraries = computer.flag "show libraries" ~default:false in
   let skipped = computer.text "skipped updates" ~default:"" in
+  let skipped_system = computer.text "skipped system update" ~default:"" in
   let place, set_place = R.create_signal (Section All) in
   (* A package's page keeps the section it was opened from selected, as
      Games' keeps a game's console. *)
@@ -1662,7 +1647,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
     ]
   in
   let sections =
-    section_page m ~section ~libraries:(fst libraries) ~skipped
+    section_page m ~section ~libraries:(fst libraries) ~skipped ~skipped_system
       ~on_open:show_package ~on_system:(fun () -> go System)
   in
   let results = results_page m ~query ~on_open:show_package in

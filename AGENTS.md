@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Bento is in OCaml: a program for Haiku and air/OS on guitype.
+Bento is in OCaml: a program for Haiku on guitype.
 
 ## Commands
 

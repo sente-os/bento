@@ -3,7 +3,9 @@ module Color = Guitype.Color
 module Drawing = Guitype.Drawing
 module Canvas = Guitype.Canvas
 
-let height = 16.
+(* As wide for its height as the pictures are drawn, 1920 by 480, so all of one
+   shows at any width. *)
+let shape = 480. /. 1920.
 let black = Drawing.Rgb Color.black
 let white = Drawing.Rgb Color.white
 
@@ -79,5 +81,5 @@ let make ?(background = R.Const None) ?(logo = R.Const None)
       size
   in
   Canvas.make ~width:(Const 20.)
-    ~height:(Const (fun _ -> height))
+    ~height:(Const (fun { Drawing.width; em; _ } -> width /. em *. shape))
     ~draw:(Const draw) ()

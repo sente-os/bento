@@ -33,7 +33,9 @@ type computer = {
   mutable install : unit -> (unit, [ S.error | `Cancelled ]) result;
   mutable done_ : string list;  (** What was done, newest first. *)
   mutable skipped : string;  (** As the setting keeps it. *)
+  mutable skipped_system : string;  (** As its setting keeps it. *)
   mutable fraction : float option;  (** Of air/OS's update. *)
+  mutable stoppable : bool;  (** Whether air/OS's update still stops. *)
   mutable add_fails : string option;  (** Package Kit's word for it. *)
 }
 
@@ -64,6 +66,8 @@ let computer () =
     install = (fun () -> Ok ());
     done_ = [];
     skipped = "";
+    skipped_system = "";
+    stoppable = true;
     fraction = Some 0.5;
     add_fails = None;
   }
@@ -162,10 +166,22 @@ let screens c ~wait : Bento_screens.Computer.t =
         cancel = (fun () -> note c "cancel");
         progress =
           (fun () ->
-            { doing = "Downloading"; fraction = c.fraction; stoppable = true });
+            {
+              doing = "Downloading";
+              fraction = c.fraction;
+              stoppable = c.stoppable;
+            });
         go_back = (fun v -> does c ("go back " ^ v.state) ());
         retry = does c "retry";
         keep_running = does c "keep";
+        discard =
+          (fun () ->
+            note c "discard";
+            c.system <-
+              Option.map
+                (fun (s : S.system) -> { s with paused = false })
+                c.system;
+            Ok ());
         restart = does c "restart";
         settings = (fun () -> { check_daily = true; versions_to_keep = 2 });
         set_settings = (fun _settings -> Ok ());
@@ -183,7 +199,10 @@ let screens c ~wait : Bento_screens.Computer.t =
       (fun name ~default ->
         let value, set =
           R.create_signal
-            (if String.equal name "skipped updates" then c.skipped else default)
+            (if String.equal name "skipped updates" then c.skipped
+             else if String.equal name "skipped system update" then
+               c.skipped_system
+             else default)
         in
         ( value,
           fun answer ->
@@ -493,6 +512,27 @@ let update_between_files =
       shows t "progress";
       Eio.Promise.resolve finish ())
 
+let update_said_once =
+  test "an update's progress is said once, at the foot" ~with_:newer (fun t c ->
+      let installed, finish = Eio.Promise.create () in
+      c.install <-
+        (fun () ->
+          Eio.Promise.await installed;
+          Ok ());
+      start_update t;
+      Headless.press t "air/OS";
+      shows t "Downloading";
+      let screen = Headless.screen t in
+      let times =
+        List.length (String.split_on_char '\n' screen)
+        - List.length
+            (List.filter
+               (fun line -> not (contains "Downloading" line))
+               (String.split_on_char '\n' screen))
+      in
+      Eio.Promise.resolve finish ();
+      Alcotest.(check int) "lines saying it" 1 times)
+
 let update_paused =
   test "an update is paused, and resumed" ~with_:newer (fun t c ->
       let stopped, stop = Eio.Promise.create () in
@@ -503,6 +543,7 @@ let update_paused =
       start_update t;
       Headless.press t "air/OS";
       shows t {|button "Pause"|};
+      hides t {|button "Pause" disabled|};
       Headless.press t "Pause";
       did t c [ "install new"; "cancel" ];
       newer ~paused:true c;
@@ -518,6 +559,34 @@ let update_paused =
       hides t {|button "Pause"|};
       Headless.press t "Restart";
       did t c [ "install new"; "cancel"; "install new"; "restart" ])
+
+let update_past_stopping =
+  test "an update past stopping keeps its button, which does nothing"
+    ~with_:newer (fun t c ->
+      let ended, end_ = Eio.Promise.create () in
+      c.stoppable <- false;
+      c.install <-
+        (fun () ->
+          Eio.Promise.await ended;
+          at Restart_needed c;
+          Ok ());
+      start_update t;
+      Headless.press t "air/OS";
+      shows t {|button "Pause" disabled|};
+      Eio.Promise.resolve end_ ();
+      shows t {|button "Restart"|})
+
+let update_discarded =
+  test "a paused update is discarded, and is there to begin again"
+    ~with_:(newer ~paused:true) (fun t c ->
+      system_page t;
+      shows t {|button "Resume"|};
+      Headless.press t "Discard";
+      Headless.settle t;
+      did t c [ "discard" ];
+      shows t {|button "Update"|};
+      hides t {|button "Resume"|};
+      hides t {|button "Discard"|})
 
 let update_fails =
   test "an update that fails says why"
@@ -566,6 +635,30 @@ let updates_skipped =
       Headless.press t "Update";
       Headless.settle t;
       did t c [ "update nano" ])
+
+let system_skipped =
+  test "air/OS skipped stays so, and Update leaves it out"
+    ~with_:(fun c ->
+      newer c;
+      c.skipped_system <- release.id)
+    (fun t c ->
+      Headless.select t "Updates (1)";
+      Headless.settle t;
+      shows t "0 of 1 chosen to update";
+      shows t {|button "Update" disabled|};
+      did t c [])
+
+let system_newer =
+  test "a newer air/OS than was skipped is ticked again"
+    ~with_:(fun c ->
+      newer c;
+      c.skipped_system <- "old")
+    (fun t _c ->
+      Headless.select t "Updates (1)";
+      Headless.settle t;
+      hides t "chosen to update";
+      shows t {|button "Update"|};
+      hides t {|button "Update" disabled|})
 
 let updates_newer =
   test "a newer one than was skipped is ticked again"
@@ -760,6 +853,7 @@ let () =
       ( "updates",
         [
           update_between_files;
+          update_said_once;
           all_grouped;
           repository_bare;
           repository_none;
@@ -767,6 +861,8 @@ let () =
           updates_unticked;
           updates_skipped;
           updates_newer;
+          system_skipped;
+          system_newer;
           updates_itself;
           reopened_later;
           offered_once;
@@ -778,6 +874,8 @@ let () =
           restarts_for_it;
           queued_is_blocked;
           update_paused;
+          update_past_stopping;
+          update_discarded;
           update_fails;
           no_network;
           gone_back_to;

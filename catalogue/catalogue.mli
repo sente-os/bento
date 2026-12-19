@@ -17,8 +17,8 @@ type status =
 
 type kind =
   | App
-      (** A program with windows: it provides [app:], or a store says it is one,
-          as of a game that is started from another app. *)
+      (** A program with windows: it provides [app:], or a store says it is one.
+      *)
   | Tool  (** A command-line tool: it provides [cmd:], and no [app:]. *)
   | Other
       (** What a person seldom installs alone: libraries, development files, the

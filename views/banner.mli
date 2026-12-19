@@ -1,4 +1,5 @@
-(** A title under its picture, its logo or its cover. *)
+(** A title over its picture, beside its logo, cover or icon. The picture is
+    1920 by 480, and the banner keeps that shape at any width. *)
 
 val make :
   ?background:string option Guitype.Reactive.accessor ->

@@ -40,6 +40,7 @@ external install_raw : string -> Raw.outcome = "system_update_install"
 external go_back_raw : string -> Raw.outcome = "system_update_go_back"
 external retry_raw : unit -> Raw.outcome = "system_update_retry"
 external keep_raw : unit -> Raw.outcome = "system_update_keep"
+external discard_raw : unit -> Raw.outcome = "system_update_discard"
 external restart_raw : unit -> Raw.outcome = "system_update_restart"
 external settings_raw : unit -> bool * int = "system_update_settings"
 
@@ -135,6 +136,7 @@ let go_back (v : Version.t) =
 
 let retry () = uncancelled (to_end retry_raw)
 let keep_running () = uncancelled (to_end keep_raw)
+let discard () = uncancelled (to_end discard_raw)
 let restart () = uncancelled (to_end restart_raw)
 
 type settings = { check_daily : bool; versions_to_keep : int }
