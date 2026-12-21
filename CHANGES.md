@@ -1,5 +1,15 @@
 # Changes
 
+## 0.3.1 (2026-12-21)
+
+Text sits where it should, and a system with no folder for settings is told of.
+
+### Fixed
+
+- Text stands in the middle of its buttons and fields, whatever its font.
+- Bento says so and stops when the system names no folder for its settings, and
+  no longer goes on without one.
+
 ## 0.3.0 (2026-12-19)
 
 An update of air/OS can be discarded, and its page holds still while it works.

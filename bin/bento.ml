@@ -6,11 +6,18 @@ let src = Logs.Src.create "bento" ~doc:"Bento, the program"
 
 module L = (val Logs.src_log src : Logs.LOG)
 
+let folder which =
+  match Guitype.Files.folder which with
+  | Ok path -> path
+  | Error e ->
+      L.err (fun m ->
+          m "Bento could not start: %s" (Guitype.Files.error_to_string e));
+      exit 1
+
 (* Bento was Software: what it kept comes along, once, each thing that Bento
    has not made yet. *)
 let keep_software_files () =
-  let settings = Guitype.Files.folder Settings
-  and data = Guitype.Files.folder Data in
+  let settings = folder Settings and data = folder Data in
   List.iter
     (fun (folder, kept) ->
       let before = Filename.concat folder ("Software" ^ kept)
@@ -51,7 +58,11 @@ let () =
     let web =
       Guitype_web.create ~sw ~net:(Eio.Stdenv.net env) ~mono_clock ~about
     in
-    let computer = Bento_screens.Computer.this ~mono_clock ~web ~reopen in
+    let computer =
+      Bento_screens.Computer.this ~mono_clock ~web
+        ~depot:(Filename.concat (folder Cache) "Bento/Depot")
+        ~reopen
+    in
     let result =
       match computer.packages.load () with
       | Error e -> Error (Package_kit.error_to_string e)
