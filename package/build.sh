@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=bento VERSION=0.3.2 REVISION=1
+NAME=bento VERSION=0.3.3 REVISION=1
 SUMMARY="A software centre"
 DESCRIPTION="Find, install and manage software from your repositories. \
 Browse apps and tools, see their details and screenshots, and choose which \

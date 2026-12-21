@@ -155,6 +155,9 @@ let make c ~wait : Work.Computer.t =
         load = load c;
         change = change c;
         save = save c;
+        file_size =
+          (fun _source p ->
+            if String.equal p.name "nano" then Some 286564 else None);
         refresh =
           (fun _name ->
             c.refresh ();
@@ -247,6 +250,7 @@ let make c ~wait : Work.Computer.t =
           fun answer ->
             R.set set answer;
             Ok () ));
+    open_url = (fun url -> does c ("open " ^ url) ());
     wait;
     reopen = does_reopen c;
   }

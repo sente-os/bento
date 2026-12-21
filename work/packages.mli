@@ -58,9 +58,24 @@ val can_open : t -> Catalogue.entry -> bool
 
 val open_app : t -> Catalogue.entry -> (unit, Guitype.Program.error) result
 
+val can_donate : Catalogue.entry -> bool
+(** Whether its page leads to {!donate}: an installed package Sente made, by its
+    copyrights. *)
+
+val donate : t -> (unit, Guitype.Program.error) result
+(** Opens Sente's page on Ko-fi in the browser. *)
+
 val pictures : t -> Catalogue.entry -> Catalogue.pictures
 (** Those its repository carries, where that is on this computer, or else those
     a store has of it, as fetched. *)
+
+type size =
+  | Download of int  (** Of what is to be fetched to install or update it. *)
+  | On_disk of int  (** Of its file, installed or kept. *)
+
+val size : t -> Catalogue.entry -> size option
+(** The bytes of the package's file, when that is known: a store tells it before
+    it is fetched, and not every repository has one. *)
 
 val fetch_screenshots : t -> Catalogue.entry -> unit
 (** Fetches those {!pictures} lacks, as its page opens. *)

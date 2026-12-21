@@ -18,6 +18,3 @@ lint:
 	$(OPAM) dune build --profile release @all
 	$(OPAM) dune build @fmt
 	$(OPAM) litany check
-	@version=$$(sed -n 's/.*VERSION=\([^ ]*\).*/\1/p' package/build.sh); \
-	grep -qF "version = \"$$version\";" bin/bento.ml \
-		|| { echo "bin/bento.ml: About's version is not package/build.sh's, $$version"; exit 1; }

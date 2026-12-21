@@ -15,6 +15,7 @@ module R = Reactive
 module Banner = Views.Banner
 module Gallery = Views.Gallery
 module Icon_button = Views.Icon_button
+module Link = Views.Link
 module C = Catalogue
 module W = Work.Packages
 module System = Work.System
@@ -150,6 +151,14 @@ let open_app m e =
   | Error why ->
       Dialog.tell ~kind:Stop
         (Printf.sprintf "Bento could not open %s: %s" (title m e)
+           (Program.error_to_string why))
+
+let donate m () =
+  match W.donate m.work with
+  | Ok () -> ()
+  | Error why ->
+      Dialog.tell ~kind:Stop
+        (Printf.sprintf "Bento could not open Ko-fi: %s"
            (Program.error_to_string why))
 
 (* An installed app's own icon, as Tracker shows it; another's from its
@@ -716,6 +725,12 @@ let version_text (e : C.entry) =
   | Installed { version } -> version
   | Available -> e.package.version
 
+(* In the units Tracker shows a file's in. *)
+let bytes_text bytes =
+  let bytes = Float.of_int bytes in
+  if bytes >= 1048576. then Printf.sprintf "%.1f MiB" (bytes /. 1048576.)
+  else Printf.sprintf "%.1f KiB" (bytes /. 1024.)
+
 (* The page of the package named by [opened], as Games sets out a game's:
    its icon and name over its picture, or the wallpaper; what can be
    done with it; what it says of itself, and its screenshots, beside what it
@@ -743,15 +758,16 @@ let package_page m ~opened =
     Option.fold ~none:(Icon.Type "application/x-vnd.haiku-package")
       ~some:(icon_of m) (R.get entry)
   in
+  let size =
+    let size =
+      R.create_memo (fun () -> Option.bind (R.get entry) (W.size m.work))
+    in
+    fun () -> R.get size
+  in
+  let donates () = Option.fold ~none:false ~some:W.can_donate (R.get entry) in
   let summary () = field (fun e -> e.package.summary) in
   let openable () =
     Option.fold ~none:false ~some:(W.can_open m.work) (R.get entry)
-  in
-  (* One with nothing to do, as Bento's own, leaves no room for it. *)
-  let doable () =
-    openable ()
-    || List.exists can [ Install; Update; Uninstall ]
-    || Option.is_some (task ())
   in
   <Scroll border=false>
     <Banner
@@ -764,62 +780,52 @@ let package_page m ~opened =
       (field (title m))
     </Banner>
     <Column margin=Window_spacing spacing=(Ems 1.)>
-      (* As every section's head: what it is at the left, and what can be
-         done with it at the right, or under it in a narrow window. How that
-         is going is at the window's foot, but for a wait for its turn, when
-         the foot tells of another's. *)
-      <Wrap>
-        <Label truncate=true>(summary ())</Label>
-        <Row>
-          <Label align=Right>
-            (match task () with
-            | Some { change; stage = Waiting } -> stage_text change Waiting
-            | Some
-                { stage = Preparing | Checking | Downloading _ | Applying; _ }
-            | None ->
-                "")
-          </Label>
-          <Show when_=(doable ())>
-            (fun () ->
-              <Row>
-                <Show when_=(openable ())>
-                  (fun () ->
-                    <Button
-                      enabled=(Option.is_none (task ()))
-                      on_click=(fun () ->
-                                 Option.iter (open_app m) (R.get entry))>
-                      "Open"
-                    </Button>)
-                </Show>
-                <Show when_=(can Install)>
-                  (fun () ->
-                    <Button
-                      enabled=(Option.is_none (task ()))
-                      on_click=(fun () -> W.request m.work Install [ name () ])>
-                      "Install"
-                    </Button>)
-                </Show>
-                <Show when_=(can Update)>
-                  (fun () ->
-                    <Button
-                      enabled=(Option.is_none (task ()))
-                      on_click=(fun () -> W.request m.work Update [ name () ])>
-                      "Update"
-                    </Button>)
-                </Show>
-                <Show when_=(can Uninstall)>
-                  (fun () ->
-                    <Button
-                      enabled=(Option.is_none (task ()))
-                      on_click=(fun () ->
-                                 W.request m.work Uninstall [ name () ])>
-                      "Uninstall"
-                    </Button>)
-                </Show>
-              </Row>)
-          </Show>
-        </Row>
-      </Wrap>
+      (* As every section's head: what it is at the left, and what can be done
+         with it at the right, on one line at every width, so a page keeps its
+         shape however many buttons it has. How that is going is at the window's
+         foot, but for a wait for its turn, when the foot tells of another's: it
+         is told in place of what the package is, which leaves it room. *)
+      <Row>
+        <Label truncate=true>
+          (match task () with
+          | Some { change; stage = Waiting } -> stage_text change Waiting
+          | Some { stage = Preparing | Checking | Downloading _ | Applying; _ }
+          | None ->
+              summary ())
+        </Label>
+        <Show when_=(openable ())>
+          (fun () ->
+            <Button
+              enabled=(Option.is_none (task ()))
+              on_click=(fun () -> Option.iter (open_app m) (R.get entry))>
+              "Open"
+            </Button>)
+        </Show>
+        <Show when_=(can Install)>
+          (fun () ->
+            <Button
+              enabled=(Option.is_none (task ()))
+              on_click=(fun () -> W.request m.work Install [ name () ])>
+              "Install"
+            </Button>)
+        </Show>
+        <Show when_=(can Update)>
+          (fun () ->
+            <Button
+              enabled=(Option.is_none (task ()))
+              on_click=(fun () -> W.request m.work Update [ name () ])>
+              "Update"
+            </Button>)
+        </Show>
+        <Show when_=(can Uninstall)>
+          (fun () ->
+            <Button
+              enabled=(Option.is_none (task ()))
+              on_click=(fun () -> W.request m.work Uninstall [ name () ])>
+              "Uninstall"
+            </Button>)
+        </Show>
+      </Row>
       <Separator />
       <Show when_=(Option.is_some (W.failure m.work (name ())))>
         (fun () ->
@@ -834,15 +840,20 @@ let package_page m ~opened =
       <Wrap spacing=(Ems 2.5)>
         <Column>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
-          <Label truncate=true>
-            (field (fun e ->
-                 match e.package.urls with url :: _ -> url | [] -> ""))
-          </Label>
           <Gallery files=(R.get pictures).screenshots />
           <Glue />
         </Column>
         <Details>
           <Details.Item name="Version">(field version_text)</Details.Item>
+          (* Haiku draws no line that has no value. *)
+          <Details.Item
+            name=(match size () with
+                 | Some (W.Download _) -> "Download"
+                 | Some (On_disk _) | None -> "Size")>
+            (match size () with
+            | Some (Download bytes | On_disk bytes) -> bytes_text bytes
+            | None -> "")
+          </Details.Item>
           <Details.Item name="Kind">
             (field (fun e -> kind_text e.kind))
           </Details.Item>
@@ -865,6 +876,16 @@ let package_page m ~opened =
                  | Local -> "Not offered"
                  | Saved -> "Not offered; a copy is kept"))
           </Details.Item>
+          (* The glue takes the room there is, as the other values do: a column
+             of values that cannot leaves it to the names'. *)
+          <Details.Control name=(if donates () then "Support" else "")>
+            <Show when_=(donates ())>
+              (fun () ->
+                <Row>
+                  <Link text="Donate on Ko-fi" on_click=(donate m) /> <Glue />
+                </Row>)
+            </Show>
+          </Details.Control>
         </Details>
       </Wrap>
     </Column>

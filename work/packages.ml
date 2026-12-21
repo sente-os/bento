@@ -36,6 +36,7 @@ type repository_work =
   | Disabling of C.repository
   | Deleting of C.repository
 
+type size = Download of int | On_disk of int
 type 'a signal = 'a R.accessor * 'a R.setter
 
 type t = {
@@ -131,6 +132,13 @@ let can_open t e = Option.is_some (program t e)
 let open_app t e =
   Option.fold ~none:(Ok ()) ~some:t.computer.packages.start (program t e)
 
+let can_donate (e : C.entry) =
+  C.is_installed e && List.exists (String.equal "Sente") (C.makers e.package)
+
+(* Written here alone, and never read from a package or a server: neither may
+   say where money goes. *)
+let donate t = t.computer.open_url "https://ko-fi.com/M2C42CU8AK"
+
 let repository_of (e : C.entry) =
   match e.source with Repository name -> Some name | Local | Saved -> None
 
@@ -153,6 +161,22 @@ let pictures t (e : C.entry) =
   | { icon = None; background = None; logo = None; screenshots = [] } ->
       Depot.pictures (get t.store) ?repository:(repository_of e) e.package.name
   | found -> found
+
+let size t (e : C.entry) =
+  match (e.source, e.status) with
+  | Repository repository, (Available | Updatable _) ->
+      Option.map
+        (fun bytes -> Download bytes)
+        (Depot.size (get t.store) ~repository ~version:e.package.version
+           e.package.name)
+  | Repository _, Installed { version } ->
+      Option.map
+        (fun bytes -> On_disk bytes)
+        (t.computer.packages.file_size e.source { e.package with version })
+  | (Local | Saved), (Available | Installed _ | Updatable _) ->
+      Option.map
+        (fun bytes -> On_disk bytes)
+        (t.computer.packages.file_size e.source e.package)
 
 let warn_of_store why = Logs.warn (fun f -> f "store data: %s" why)
 

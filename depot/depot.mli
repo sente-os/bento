@@ -36,6 +36,10 @@ val listing : t -> ?repository:string -> string -> Catalogue.listing
     HaikuPorts' [maps] is not ours; else the first server's that knows it.
     HaikuDepot's [fonts] is none of Bento's. *)
 
+val size : t -> ?repository:string -> version:string -> string -> int option
+(** The bytes of the package's file, found as {!listing} finds it: none unless
+    the store has this version of it, ["1.0-1"]. *)
+
 val pictures : t -> ?repository:string -> string -> Catalogue.pictures
 (** The icon and the screenshots of the package, found as {!listing} finds it,
     that are here already. *)

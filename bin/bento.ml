@@ -46,7 +46,7 @@ let () =
   let about =
     {
       Guitype.App.name = "Bento";
-      version = "0.3.2";
+      version = Version.number;
       description = "Finds, installs and updates apps and tools.";
       maker = "Sente";
       since = 2026;

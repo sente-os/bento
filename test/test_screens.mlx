@@ -80,6 +80,21 @@ let headed_by_its_name =
       shows t {|canvas "Wifi"|};
       shows t "wifi itself")
 
+let waits_in_place_of_its_summary =
+  test "a wait is told in its summary's place" (fun t c ->
+      let fetched, finish = Eio.Promise.create () in
+      c.fetches <- (fun _on_progress -> Eio.Promise.await fetched);
+      opened t "wifi";
+      Headless.press t "Uninstall";
+      opened t "nano";
+      shows t "nano itself";
+      Headless.press t "Uninstall";
+      shows t "Waiting for another change to finish";
+      hides t "nano itself";
+      Eio.Promise.resolve finish ();
+      did t c [ "save wifi"; "uninstall wifi"; "save nano"; "uninstall nano" ];
+      shows t "nano itself")
+
 let none_without_a_copy =
   test "one that cannot be copied stays"
     ~with_:(fun c -> c.save_fails <- Some "the disk is full")
@@ -550,6 +565,24 @@ let repository_window_closed =
       Headless.select t "Updates";
       hides t "Adding the repository…")
 
+let no_website =
+  test "a package's page does not show its website"
+    ~with_:(fun c ->
+      c.installed <-
+        [ { (package "paint") with urls = [ "https://paint.example" ] } ])
+    (fun t _c ->
+      opened t "paint";
+      shows t "paint itself";
+      hides t "paint.example")
+
+let tells_size =
+  test "a package's page tells its size, where that is known" (fun t _c ->
+      opened t "nano";
+      shows t "279.8 KiB";
+      Headless.press t "Back";
+      opened t "wifi";
+      hides t "KiB")
+
 let opened_by_its_file =
   test "an installed app is called and opened by its file"
     ~with_:(fun c ->
@@ -563,6 +596,43 @@ let opened_by_its_file =
       Headless.settle t;
       Headless.press t "Open";
       did t c [ "start /boot/system/apps/Big Paint" ])
+
+let by_sente name = { (package name) with copyrights = [ "2026 Sente" ] }
+
+let donated =
+  test "an installed app of Sente's has Donate, which opens Ko-fi"
+    ~with_:(fun c -> c.installed <- [ by_sente "cally" ])
+    (fun t c ->
+      opened t "cally";
+      shows t "Donate on Ko-fi";
+      Headless.key t Enter;
+      did t c [ "open https://ko-fi.com/M2C42CU8AK" ];
+      Headless.key t (Char 'd');
+      did t c [ "open https://ko-fi.com/M2C42CU8AK" ];
+      Headless.key t (Char ' ');
+      did t c
+        [
+          "open https://ko-fi.com/M2C42CU8AK";
+          "open https://ko-fi.com/M2C42CU8AK";
+        ])
+
+let no_donating_before_installing =
+  test "one not installed does not"
+    ~with_:(fun c -> c.offered <- [ by_sente "cally" ])
+    (fun t _c ->
+      opened t "cally";
+      shows t {|button "Install"|};
+      hides t "Donate")
+
+let no_donating_for_others =
+  test "nor does another maker's"
+    ~with_:(fun c ->
+      c.installed <-
+        [ { (package "paint") with copyrights = [ "2026 Sente Fans" ] } ])
+    (fun t _c ->
+      opened t "paint";
+      shows t "paint itself";
+      hides t "Donate")
 
 let no_network =
   test "no network is told of"
@@ -708,6 +778,7 @@ let () =
         [
           removed_and_returned;
           headed_by_its_name;
+          waits_in_place_of_its_summary;
           none_without_a_copy;
           no_uninstall_of_the_core;
           refused_for_the_core;
@@ -719,6 +790,11 @@ let () =
           change_that_fails;
           emptied_section;
           opened_by_its_file;
+          no_website;
+          tells_size;
+          donated;
+          no_donating_before_installing;
+          no_donating_for_others;
         ] );
       ( "updates",
         [
