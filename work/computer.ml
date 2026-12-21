@@ -16,6 +16,12 @@ type packages = {
   store : P.repository list -> Depot.t;
   fetch_store : P.repository list -> string list;
   fetch : Depot.fetch;
+  known_repositories :
+    unit -> ((string * string) list, Known_repositories.error) result;
+  keep_repositories :
+    (string * string) list -> (unit, Known_repositories.error) result;
+  apps : unit -> string list;
+  start : string -> (unit, Guitype.Program.error) result;
 }
 
 type system = {
@@ -52,6 +58,7 @@ type t = {
 }
 
 let copies = "/boot/system/non-packaged/data/Bento/Saved"
+let apps_folder = "/boot/system/apps"
 let installed_files = "/boot/system/packages"
 let store ~depot repositories = Depot.read ~folder:depot repositories
 let timeout = Mtime.Span.(10 * min)
@@ -88,6 +95,17 @@ let save names =
   Eio_unix.run_in_systhread (fun () ->
       Saved.save ~folder:copies ~installed:installed_files names)
 
+let apps () =
+  match Sys.readdir apps_folder with
+  | files -> Array.to_list files
+  | exception Sys_error _ -> []
+
+(* Repositories preferences' own file. *)
+let known_file () =
+  Result.map
+    (fun settings -> Filename.concat settings "Repositories_settings")
+    (Guitype.Files.folder Settings)
+
 let this ~mono_clock ~web ~depot ~reopen =
   {
     packages =
@@ -101,6 +119,14 @@ let this ~mono_clock ~web ~depot ~reopen =
         store = store ~depot;
         fetch_store = fetch_store web ~depot;
         fetch = fetch web;
+        known_repositories =
+          (fun () -> Result.bind (known_file ()) Known_repositories.read);
+        keep_repositories =
+          (fun known ->
+            Result.bind (known_file ()) (fun file ->
+                Known_repositories.write file known));
+        apps;
+        start = (fun path -> Guitype.Program.start path);
       };
     system =
       {

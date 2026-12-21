@@ -12,6 +12,15 @@ let keeps = [ "bento"; "haiku"; "haiku_loader" ]
 let system = [ "haiku"; "haiku_loader" ]
 let can_uninstall name = not (List.mem name keeps)
 
+let can (change : P.change) (e : Catalogue.entry) =
+  match (change, e.status) with
+  | Install, Available | Update, Updatable _ -> true
+  | Uninstall, (Installed _ | Updatable _) -> can_uninstall e.package.name
+  | Install, (Installed _ | Updatable _)
+  | Update, (Installed _ | Available)
+  | Uninstall, Available ->
+      false
+
 let and_list names =
   match List.rev names with
   | [] -> ""

@@ -1,18 +1,15 @@
+; None that reaches a server, a file or a lock: those are work/'s.
+
 (library
  (name bento_screens)
  (libraries
   guitype
   views
+  work
   catalogue
-  depot
-  logs
   decision
-  saved
   guitype.haiku
-  guitype-web
   system_update
-  eio
-  eio.unix
   mtime)
  (preprocess
   (pps ppx_guitype)))

@@ -46,7 +46,7 @@ let () =
   let about =
     {
       Guitype.App.name = "Bento";
-      version = "0.3.0";
+      version = "0.3.2";
       description = "Finds, installs and updates apps and tools.";
       maker = "Sente";
       since = 2026;
@@ -59,7 +59,7 @@ let () =
       Guitype_web.create ~sw ~net:(Eio.Stdenv.net env) ~mono_clock ~about
     in
     let computer =
-      Bento_screens.Computer.this ~mono_clock ~web
+      Work.Computer.this ~mono_clock ~web
         ~depot:(Filename.concat (folder Cache) "Bento/Depot")
         ~reopen
     in

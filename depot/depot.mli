@@ -19,7 +19,8 @@ val update :
 (** [update ~fetch ~folder repositories] fetches into [folder] what each server
     has for [repositories]: the repositories it knows, the packages of each of
     those that is one of [repositories], and its icons. It is what went wrong, a
-    server at a time; a server that failed keeps what it had. *)
+    server at a time; a server that failed keeps what it had. Called from an Eio
+    fiber: it unpacks on a system thread. *)
 
 type t
 

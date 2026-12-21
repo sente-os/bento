@@ -9,176 +9,20 @@ module Banner = Views.Banner
 module Icon_button = Views.Icon_button
 module S = System_update
 module V = S.Version
-
-(* What the last look for a release came to. *)
-type look =
-  | Not_yet
-  | Looking
-  | Newest of { notes : string }
-  | Newer of S.release
-  | Failed of string
-
-(* What is being done to the system, if anything. *)
-type work = Idle | Installing of S.progress | Changing of string
-
-type t = {
-  computer : Computer.system;
-  system : S.system option R.accessor;  (** None where this is not air/OS. *)
-  set_system : S.system option R.setter;
-  look : look R.accessor;
-  set_look : look R.setter;
-  work : work R.accessor;
-  set_work : work R.setter;
-  problem : string R.accessor;  (** Why the last of it failed, or [""]. *)
-  set_problem : string R.setter;
-  got : float option R.accessor;
-      (** How far its download got, while it runs and once it is paused. *)
-  set_got : float option R.setter;
-  one_at_a_time : Eio.Mutex.t;  (** Shared with changes of packages. *)
-  wait : unit -> unit;  (** Between looks at how far the work has got. *)
-}
-
-let reload m = R.set m.set_system (m.computer.read ())
-
-let make (computer : Computer.system) ~one_at_a_time ~wait =
-  let system, set_system = R.create_signal None in
-  let look, set_look = R.create_signal Not_yet in
-  let work, set_work = R.create_signal Idle in
-  let problem, set_problem = R.create_signal "" in
-  let got, set_got = R.create_signal None in
-  let m =
-    {
-      computer;
-      system;
-      set_system;
-      look;
-      set_look;
-      work;
-      set_work;
-      problem;
-      set_problem;
-      got;
-      set_got;
-      one_at_a_time;
-      wait;
-    }
-  in
-  App.fork (fun () -> reload m);
-  m
-
-let is_idle m =
-  match R.get m.work with Idle -> true | Installing _ | Changing _ -> false
-
-let condition m =
-  Option.map (fun (s : S.system) -> s.condition) (R.get m.system)
-
-(* The release there is to install: none over a change that waits for a
-   restart, or while an older version runs. *)
-let newer m =
-  match (R.get m.look, condition m) with
-  | Newer r, Some V.Current -> Some r
-  | Newer _, (Some (Restart_needed | Did_not_start | Cut_short | Older) | None)
-    ->
-      None
-  | (Not_yet | Looking | Newest _ | Failed _), _ -> None
-
-(* Whether the version that runs is not the one that is installed: a package
-   would be changed in the other. *)
-let unsettled m =
-  match condition m with
-  | Some (V.Restart_needed | Did_not_start | Cut_short | Older) -> true
-  | Some Current | None -> false
-
-(* Whether Updates has anything of it to show. *)
-let pending m = Option.is_some (newer m) || unsettled m || not (is_idle m)
-
-(* Whether what there is to install was begun, and stopped. *)
-let paused m =
-  Option.is_some (newer m)
-  && Option.fold ~none:false
-       ~some:(fun (s : S.system) -> s.paused)
-       (R.get m.system)
-
-let looking m =
-  match R.get m.look with
-  | Looking -> true
-  | Not_yet | Newest _ | Newer _ | Failed _ -> false
-
-(* Haiku has no releases to look for: its updates are packages. *)
-let look m =
-  match R.get m.look with
-  | Looking -> ()
-  | Not_yet | Newest _ | Newer _ | Failed _ ->
-      if m.computer.on_airos && is_idle m then begin
-        R.set m.set_look Looking;
-        App.fork (fun () ->
-            R.set m.set_look
-              (match m.computer.check () with
-              | Ok (Newest { notes }) -> Newest { notes }
-              | Ok (Newer r) -> Newer r
-              | Error e -> Failed (S.error_to_string e)))
-      end
-
-(* Work on the system and on packages take turns. *)
-let in_turn m first work =
-  R.set m.set_problem "";
-  R.set m.set_work first;
-  App.fork (fun () ->
-      (* Read again before its turn is over: what has waited for it looks. *)
-      let result =
-        Eio.Mutex.use_ro m.one_at_a_time (fun () ->
-            let result = work () in
-            reload m;
-            result)
-      in
-      R.set m.set_work Idle;
-      Result.iter_error
-        (fun e -> R.set m.set_problem (S.error_to_string e))
-        result)
-
-(* Between files the engine knows no fraction: the bar keeps the last,
-   rather than going and coming back with each file, and keeps it once
-   paused. *)
-let rec follow m =
-  m.wait ();
-  let now : S.progress = m.computer.progress () in
-  Option.iter (fun f -> R.set m.set_got (Some f)) now.fraction;
-  R.set m.set_work (Installing { now with fraction = R.get m.got });
-  follow m
-
-let install m (r : S.release) =
-  in_turn m
-    (Installing
-       {
-         doing = "Waiting for another change to finish";
-         fraction = None;
-         stoppable = false;
-       })
-    (fun () ->
-      match
-        Eio.Fiber.first (fun () -> m.computer.install r.id) (fun () -> follow m)
-      with
-      | Ok () ->
-          R.set m.set_got None;
-          R.set m.set_look (Newest { notes = r.notes });
-          Ok ()
-      | Error `Cancelled -> Ok ()
-      | Error (`System_update _ as e) -> Error e)
-
-let restart m = in_turn m (Changing "Restarting…") m.computer.restart
+module W = Work.System
 
 (* Asked of a change of packages while air/OS waits: why it cannot be
    made, and the way on, from a fiber of its own as an alert is. *)
 let warn_unsettled m =
   let text what = what ^ " Packages can be changed once it has." in
-  match condition m with
+  match W.condition m with
   | Some V.Restart_needed ->
       if
         Dialog.alert ~kind:Warning
           ~text:(text "air/OS's update starts when you restart.")
           ~buttons:[ ("Cancel", false); ("Restart", true) ]
           ()
-      then restart m
+      then W.restart m
   | Some Did_not_start ->
       Dialog.tell ~kind:Warning
         (text "air/OS's update did not start: see what to do in Updates.")
@@ -193,30 +37,13 @@ let warn_unsettled m =
            "An older version of air/OS runs: choose which to keep in Updates.")
   | Some Current | None -> ()
 
-(* What takes a restart to do, and the restart. *)
-let then_restart m doing f =
-  in_turn m (Changing doing) (fun () -> Result.bind (f ()) m.computer.restart)
-
-let keep m doing = in_turn m (Changing doing) m.computer.keep_running
-
-let discard m =
-  in_turn m (Changing "Discarding the download…") (fun () ->
-      Result.map (fun () -> R.set m.set_got None) (m.computer.discard ()))
-
-let current_version m =
-  match R.get m.system with
-  | None -> None
-  | Some s -> List.find_opt (fun (v : V.t) -> v.current) s.versions
-
 let installed m =
-  Option.fold ~none:"air/OS"
-    ~some:(fun (s : S.system) -> s.title)
-    (R.get m.system)
+  Option.fold ~none:"air/OS" ~some:(fun (s : S.system) -> s.title) (W.system m)
 
 (* What the version there is to install changed, or else the installed one:
    none once another is gone back to, until it is looked for again. *)
 let notes m =
-  match (R.get m.look, newer m) with
+  match (W.last_look m, W.newer m) with
   | _, Some r -> String.trim r.notes
   | Newest { notes }, None -> String.trim notes
   | (Not_yet | Looking | Newer _ | Failed _), None -> ""
@@ -226,41 +53,51 @@ let changes (r : S.release) =
   | 1 -> Printf.sprintf "%s, 1 package" r.download
   | n -> Printf.sprintf "%s, %d packages" r.download n
 
-let work_text m =
-  match R.get m.work with
+let waiting = "Waiting for another change to finish"
+
+let change_text : W.change -> string = function
+  | Restarting -> "Restarting…"
+  | Removing_update -> "Removing the update…"
+  | Repairing -> "Repairing…"
+  | Keeping_version -> "Keeping this version…"
+  | Going_back -> "Going back…"
+  | Discarding -> "Discarding the download…"
+
+let work_text : W.work -> string = function
   | Idle -> ""
-  | Changing doing -> doing
-  | Installing { doing = ""; _ } -> "Looking for the update…"
-  | Installing { doing; _ } -> doing
+  | Waiting -> waiting
+  | Installing { doing; _ } ->
+      Option.value doing ~default:"Looking for the update…"
+  | Changing change -> change_text change
 
 (* What the window's foot says of it, and how far it has got: paused, too, as
    it goes on from there. *)
 let going_on m =
-  match R.get m.work with
-  | Installing _ ->
-      Some (work_text m, Some (Option.value (R.get m.got) ~default:0.))
-  | Changing doing -> Some (doing, None)
+  match W.work m with
+  | (Waiting | Installing _) as work ->
+      Some (work_text work, Some (Option.value (W.fetched m) ~default:0.))
+  | Changing change -> Some (change_text change, None)
   | Idle ->
-      if paused m then
+      if W.paused m then
         Option.map
-          (fun got -> ("air/OS's update is paused", Some got))
-          (R.get m.got)
+          (fun part -> ("air/OS's update is paused", Some part))
+          (W.fetched m)
       else None
 
-let name m = match newer m with Some r -> r.title | None -> installed m
+let name m = match W.newer m with Some r -> r.title | None -> installed m
 
 (* How the system stands, in a few words. *)
 let standing m =
-  if not (is_idle m) then work_text m
+  if not (W.is_idle m) then work_text (W.work m)
   else
-    match (condition m, R.get m.look) with
+    match (W.condition m, W.last_look m) with
     | Some Restart_needed, _ -> "Restart to finish"
     | Some Did_not_start, _ -> "The update did not start"
     | Some Cut_short, _ -> "Installing the update was cut short"
     | Some Older, _ -> "An older version runs"
     | (Some Current | None), Looking -> "Looking for a new version…"
     | (Some Current | None), Newer r ->
-        if paused m then "Paused: " ^ changes r else changes r
+        if W.paused m then "Paused: " ^ changes r else changes r
     | (Some Current | None), Newest _ -> "Up to date"
     | (Some Current | None), Not_yet -> "Not checked yet"
     | (Some Current | None), Failed _ -> "Could not look for a new version"
@@ -269,14 +106,14 @@ let standing m =
 let explanation m =
   let instead = Printf.sprintf "so air/OS started the version before it, %s." in
   let runs =
-    match R.get m.system with
+    match W.system m with
     | None -> ""
     | Some s ->
         Option.fold ~none:s.title
           ~some:(fun (v : V.t) -> v.title)
           (List.find_opt (fun (v : V.t) -> v.running) s.versions)
   in
-  match (condition m, R.get m.look) with
+  match (W.condition m, W.last_look m) with
   | Some Restart_needed, _ ->
       "What was installed starts when you restart. If it does not reach the \
        desktop, air/OS goes back to the version you run now by itself."
@@ -313,18 +150,19 @@ module Card = struct
       <Tile.Text>(when_made (name m))</Tile.Text>
       <Row>
         <Tile.Text>(standing m)</Tile.Text>
-        <Show when_=(Option.is_some (newer m))>
+        <Show when_=(Option.is_some (W.newer m))>
           (fun () ->
             <Icon_button
               sign=Icon_button.Update
-              progress=(match R.get m.work with
+              progress=(match W.work m with
                        | Idle -> Icon_button.Ready
                        | Installing { fraction; _ } ->
                            Filled (Option.value fraction ~default:0.)
-                       | Changing _ -> Filled 0.)
+                       | Waiting | Changing _ -> Filled 0.)
               tip=("Update to " ^ name m)
               on_click=(fun () ->
-                         if is_idle m then Option.iter (install m) (newer m))
+                         if W.is_idle m then
+                           Option.iter (W.install m) (W.newer m))
             />)
         </Show>
       </Row>
@@ -340,7 +178,8 @@ module Choice_card = struct
       <Tile.Text>(when_made (name m))</Tile.Text>
       <Row>
         <Tile.Text>(standing m)</Tile.Text>
-        <Checkbox enabled=(is_idle m) checked=(R.get chosen) on_toggle=on_choose
+        <Checkbox
+          enabled=(W.is_idle m) checked=(R.get chosen) on_toggle=on_choose
         />
       </Row>
     </Tile>
@@ -349,7 +188,7 @@ end
 (* What can be done to the system as it stands. *)
 let actions m =
   let is c =
-    match (condition m, c) with
+    match (W.condition m, c) with
     | Some V.Current, V.Current
     | Some Restart_needed, Restart_needed
     | Some Did_not_start, Did_not_start
@@ -361,93 +200,96 @@ let actions m =
         _ ) ->
         false
   in
-  let idle () = is_idle m in
+  let idle () = W.is_idle m in
   let installing () =
-    match R.get m.work with Installing _ -> true | Idle | Changing _ -> false
+    match W.work m with
+    | Waiting | Installing _ -> true
+    | Idle | Changing _ -> false
   in
   (* A button that cannot be pressed now stays, disabled, as the others
      here do: the row keeps its height, and the page under it its place. *)
   <Row>
-    <Show when_=(Option.is_some (newer m) && not (installing ()))>
+    <Show when_=(Option.is_some (W.newer m) && not (installing ()))>
       (fun () ->
         <Button
           enabled=(idle ())
-          on_click=(fun () -> Option.iter (install m) (newer m))>
-          (if paused m then "Resume" else "Update")
+          on_click=(fun () -> Option.iter (W.install m) (W.newer m))>
+          (if W.paused m then "Resume" else "Update")
         </Button>)
     </Show>
-    <Show when_=(paused m && not (installing ()))>
+    <Show when_=(W.paused m && not (installing ()))>
       (fun () ->
-        <Button enabled=(idle ()) on_click=(fun () -> discard m)>
+        <Button enabled=(idle ()) on_click=(fun () -> W.discard m)>
           "Discard"
         </Button>)
     </Show>
     <Show when_=(installing ())>
       (fun () ->
         <Button
-          enabled=(match R.get m.work with
+          enabled=(match W.work m with
                   | Installing { stoppable; _ } -> stoppable
-                  | Idle | Changing _ -> false)
-          on_click=m.computer.cancel>
+                  | Idle | Waiting | Changing _ -> false)
+          on_click=(fun () -> W.pause m)>
           "Pause"
         </Button>)
     </Show>
     <Show when_=(is V.Restart_needed)>
       (fun () ->
-        <Button enabled=(idle ()) on_click=(fun () -> restart m)>
+        <Button enabled=(idle ()) on_click=(fun () -> W.restart m)>
           "Restart"
         </Button>)
     </Show>
     <Show when_=(is V.Did_not_start)>
       (fun () ->
         <Button
-          enabled=(idle ()) on_click=(fun () -> keep m "Removing the update…")>
+          enabled=(idle ())
+          on_click=(fun () -> W.keep_running m `Removing_update)>
           "Remove the update"
         </Button>)
     </Show>
     <Show when_=(is V.Did_not_start)>
       (fun () ->
-        <Button
-          enabled=(idle ())
-          on_click=(fun () -> then_restart m "Restarting…" m.computer.retry)>
+        <Button enabled=(idle ()) on_click=(fun () -> W.retry m)>
           "Restart and try again"
         </Button>)
     </Show>
     <Show when_=(is V.Cut_short)>
       (fun () ->
-        <Button enabled=(idle ()) on_click=(fun () -> keep m "Repairing…")>
+        <Button
+          enabled=(idle ()) on_click=(fun () -> W.keep_running m `Repairing)>
           "Repair"
         </Button>)
     </Show>
     <Show when_=(is V.Older)>
       (fun () ->
         <Button
-          enabled=(idle ()) on_click=(fun () -> keep m "Keeping this version…")>
+          enabled=(idle ())
+          on_click=(fun () -> W.keep_running m `Keeping_version)>
           "Keep this version"
         </Button>)
     </Show>
     <Show when_=(is V.Older)>
       (fun () ->
-        <Button enabled=(idle ()) on_click=(fun () -> restart m)>
+        <Button enabled=(idle ()) on_click=(fun () -> W.restart m)>
           "Restart into the current version"
         </Button>)
     </Show>
-    <Show when_=(is V.Current && Option.is_none (newer m))>
+    <Show when_=(is V.Current && Option.is_none (W.newer m))>
       (fun () ->
         <Button
-          enabled=(idle () && not (looking m)) on_click=(fun () -> look m)>
+          enabled=(idle () && not (W.looking m)) on_click=(fun () -> W.look m)>
           "Look for a new version"
         </Button>)
     </Show>
     <Label truncate=true>
-      (if idle () && looking m then "Looking for a new version…" else "")
+      (if idle () && W.looking m then "Looking for a new version…" else "")
     </Label>
     <Glue />
   </Row>
 
 (* What a person may do with an older version, asked of them. *)
 let use m (v : V.t) =
-  match (is_idle m, condition m) with
+  match (W.is_idle m, W.condition m) with
   | true, Some V.Current when v.bootable -> (
       let text =
         Printf.sprintf
@@ -461,11 +303,7 @@ let use m (v : V.t) =
           ()
       with
       | `Cancel -> ()
-      | `Go_back ->
-          in_turn m (Changing "Going back…") (fun () ->
-              Result.map
-                (fun () -> R.set m.set_look Not_yet)
-                (m.computer.go_back v)))
+      | `Go_back -> W.go_back m v)
   | true, Some Current ->
       Dialog.tell (v.title ^ " is no longer whole, so it cannot be started.")
   | (true | false), _ -> Dialog.tell "air/OS has a change to finish first."
@@ -474,7 +312,7 @@ let older m =
   Option.fold ~none:[]
     ~some:(fun (s : S.system) ->
       List.filter (fun (v : V.t) -> not (v.current || v.running)) s.versions)
-    (R.get m.system)
+    (W.system m)
 
 (* A release's day, without the hour, which the details have no room for. *)
 let day title =
@@ -484,13 +322,8 @@ let day title =
 
 (* Set out as a package's page is. *)
 let page m =
-  let release f = Option.fold ~none:"" ~some:f (newer m) in
-  let settings, set_settings = R.create_signal (m.computer.settings ()) in
-  let keep_settings (s : S.settings) =
-    match m.computer.set_settings s with
-    | Ok () -> R.set set_settings s
-    | Error e -> R.set m.set_problem (S.error_to_string e)
-  in
+  let release f = Option.fold ~none:"" ~some:f (W.newer m) in
+  let settings () = W.settings m in
   <Scroll border=false>
     <Banner background=(Some Header.background) icon=(Some icon)>
       "air/OS"
@@ -499,8 +332,9 @@ let page m =
        package's page. *)
     <Column margin=Window_spacing spacing=(Ems 1.)>
       (actions m)
-      <Show when_=(not (String.equal (R.get m.problem) ""))>
-        (fun () -> <Paragraph>(R.get m.problem)</Paragraph>)
+      <Show when_=(Option.is_some (W.problem m))>
+        (fun () ->
+          <Paragraph>(Option.value (W.problem m) ~default:"")</Paragraph>)
       </Show>
       <Wrap spacing=(Ems 2.5)>
         <Column>
@@ -512,7 +346,7 @@ let page m =
                   (fun text -> not (String.equal text ""))
                   [
                     explanation m;
-                    (match (explanation m, newer m) with
+                    (match (explanation m, W.newer m) with
                     | "", Some { notes = ""; _ } ->
                         "A new version of air/OS, in which only packages \
                          changed."
@@ -549,17 +383,17 @@ let page m =
             <Details.Item name="Revision">
               (Option.fold ~none:""
                  ~some:(fun (s : S.system) -> s.revision)
-                 (R.get m.system))
+                 (W.system m))
             </Details.Item>
           </Details>
           <Separator />
           <Details>
             <Details.Control name="Check">
               <Checkbox
-                checked=(R.get settings).check_daily
+                checked=(settings ()).check_daily
                 on_toggle=(fun check_daily ->
-                              keep_settings
-                                { (R.get settings) with check_daily })>
+                              W.set_settings m
+                                { (settings ()) with check_daily })>
                 "Every day"
               </Checkbox>
             </Details.Control>
@@ -568,12 +402,11 @@ let page m =
                 choices=(List.map
                            (fun n -> (Printf.sprintf "Keep %d older" n, n))
                            (List.sort_uniq Int.compare
-                              ((R.get settings).versions_to_keep
-                             :: [ 1; 2; 3; 5 ])))
-                chosen=(fun n -> n = (R.get settings).versions_to_keep)
+                              ((settings ()).versions_to_keep :: [ 1; 2; 3; 5 ])))
+                chosen=(fun n -> n = (settings ()).versions_to_keep)
                 on_choose=(fun versions_to_keep ->
-                            keep_settings
-                              { (R.get settings) with versions_to_keep })
+                            W.set_settings m
+                              { (settings ()) with versions_to_keep })
               />
             </Details.Control>
           </Details>

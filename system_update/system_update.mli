@@ -71,7 +71,7 @@ val discard : unit -> (unit, [> error ]) result
     begins anew. An error while one runs. *)
 
 type progress = {
-  doing : string;
+  doing : string option;  (** In words, once it has begun. *)
   fraction : float option;  (** From 0 to 1. *)
   stoppable : bool;  (** Whether {!cancel} still stops it. *)
 }

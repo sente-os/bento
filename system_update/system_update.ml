@@ -29,7 +29,12 @@ type release = {
 }
 
 type found = Newest of { notes : string } | Newer of release
-type progress = { doing : string; fraction : float option; stoppable : bool }
+
+type progress = {
+  doing : string option;
+  fraction : float option;
+  stoppable : bool;
+}
 
 external on_airos_raw : unit -> bool = "system_update_on_airos"
 external cancel : unit -> unit = "system_update_cancel"
@@ -56,7 +61,7 @@ let some text = if String.equal text "" then None else Some text
 let progress () =
   let doing, fraction, stoppable = progress_raw () in
   {
-    doing;
+    doing = some doing;
     fraction = (if fraction >= 0. then Some fraction else None);
     stoppable;
   }
