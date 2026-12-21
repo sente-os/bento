@@ -65,6 +65,8 @@ type t = {
 val this :
   mono_clock:_ Eio.Time.Mono.t ->
   web:Guitype_web.t ->
+  depot:string ->
   reopen:(unit -> unit) ->
   t
-(** The one it runs on; to [reopen] is the program's. *)
+(** The one it runs on, keeping what the servers offer in the folder [depot]; to
+    [reopen] is the program's. *)

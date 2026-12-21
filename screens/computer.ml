@@ -53,8 +53,7 @@ type t = {
 
 let copies = "/boot/system/non-packaged/data/Bento/Saved"
 let installed_files = "/boot/system/packages"
-let depot () = Filename.concat (Guitype.Files.folder Cache) "Bento/Depot"
-let store repositories = Depot.read ~folder:(depot ()) repositories
+let store ~depot repositories = Depot.read ~folder:depot repositories
 let timeout = Mtime.Span.(10 * min)
 
 let fetch web ~url file =
@@ -63,14 +62,14 @@ let fetch web ~url file =
   | Ok Not_found -> Error ("the server has no " ^ url)
   | Error (`Download why) -> Error why
 
-let fetch_store web repositories =
-  Depot.update ~fetch:(fetch web) ~folder:(depot ()) repositories
+let fetch_store web ~depot repositories =
+  Depot.update ~fetch:(fetch web) ~folder:depot repositories
 
-let load () =
+let load ~depot () =
   match (P.repositories (), P.installed ()) with
   | Ok repositories, Ok installed ->
       let saved = P.files (Saved.files ~folder:copies) in
-      let store = store repositories in
+      let store = store ~depot repositories in
       Ok
         ( repositories,
           Catalogue.make ~listing:(Depot.listing store)
@@ -89,18 +88,18 @@ let save names =
   Eio_unix.run_in_systhread (fun () ->
       Saved.save ~folder:copies ~installed:installed_files names)
 
-let this ~mono_clock ~web ~reopen =
+let this ~mono_clock ~web ~depot ~reopen =
   {
     packages =
       {
-        load;
+        load = load ~depot;
         change;
         save;
         refresh = P.refresh;
         add_repository = P.add_repository;
         remove_repository = P.remove_repository;
-        store;
-        fetch_store = fetch_store web;
+        store = store ~depot;
+        fetch_store = fetch_store web ~depot;
         fetch = fetch web;
       };
     system =

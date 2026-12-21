@@ -1243,10 +1243,12 @@ type place = Section of section | Results | Package of string | System
    Repositories preferences keep them, in its file: a repository disabled in
    one is there to be enabled in the other. *)
 let known_file () =
-  Filename.concat (Files.folder Settings) "Repositories_settings"
+  Result.map
+    (fun settings -> Filename.concat settings "Repositories_settings")
+    (Files.folder Settings)
 
 let known_repositories () =
-  match Haiku.Message.read (known_file ()) with
+  match Result.bind (known_file ()) Haiku.Message.read with
   | Error (`Storage _) -> []
   | Ok message ->
       let strings field =
@@ -1263,7 +1265,7 @@ let known_repositories () =
 
 let keep_known_repositories known =
   let others =
-    match Haiku.Message.read (known_file ()) with
+    match Result.bind (known_file ()) Haiku.Message.read with
     | Error (`Storage _) -> []
     | Ok message ->
         List.filter
@@ -1277,8 +1279,9 @@ let keep_known_repositories known =
       known
   in
   Result.map_error Haiku.error_to_string
-    (Haiku.Message.write (known_file ())
-       (others @ strings "repo_name" fst @ strings "repo_url" snd))
+    (Result.bind (known_file ()) (fun file ->
+         Haiku.Message.write file
+           (others @ strings "repo_name" fst @ strings "repo_url" snd)))
 
 (* A repository in Bento's terms: one of the system's, with what it
    offers, or one it had, kept to be enabled again. *)
