@@ -1,5 +1,19 @@
 # Changes
 
+## 0.3.2 (2026-12-21)
+
+Updates and changes go ahead while a server does not answer.
+
+### Fixed
+
+- Updates and changes of packages no longer wait for the look for updates: a
+  server that did not answer held them up, "Waiting for another change to
+  finish".
+- A list of repositories that cannot be read is told of and left as it is: it
+  was taken for an empty one, and written over.
+- The window no longer stands still while the stores' icons are unpacked.
+- About names the version it is: 0.3.1 called itself 0.3.0.
+
 ## 0.3.1 (2026-12-21)
 
 Text sits where it should, and a system with no folder for settings is told of.

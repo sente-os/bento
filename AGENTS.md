@@ -21,11 +21,12 @@ They run on any system: what only Haiku has is stubs elsewhere
 catalogue/      what the repositories offer: merged, searched, categories
 depot/          what a store shows of them, from depot servers in HaikuDepot's
                 format: Haiku's and pkg.getsente.io
-decision/       whether a change goes on
+decision/       what may be done with a package, and whether a change goes on
 saved/          copies of what is uninstalled
 system_update/  air/OS's releases; engine/ is System Updater's, in C++
 views/          pictures, buttons and galleries its pages are made of
-screens/        the window, on any Computer
+work/           what Bento does and what is going on, on any Computer
+screens/        the window, which shows it
 bin/            the program, and system_check, which confirms a start
 tools/          changes from the shell
 test/           tests; test_screens.mlx uses the window on a computer that is
@@ -54,6 +55,11 @@ package/        its package's build, icons and launch jobs;
 - Our changes to air/OS's engine are marked `Sente:`
   (`system_update/engine/README.md`). An update of air/OS is tried on a copy
   of a disk, in a VM of its own.
+- A `.mlx` file shows what is so and passes on what is asked for: it takes no
+  lock, asks no server and touches no file. `work/` does that, and is tested
+  with no window.
+- In `work/`, nothing that waits for a server holds the turn changes take, but
+  the change that needs its answer.
 - What people should not need is kept off the window, in its menus.
 - The program follows Haiku's Human Interface Guidelines, through guitype's
   components.

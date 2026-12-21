@@ -2,215 +2,7 @@
    would. *)
 
 open Guitype
-module R = Reactive
-module P = Guitype_haiku.Package_kit
-module S = System_update
-module C = Catalogue
-
-let package ?(version = "1-1") name : P.package =
-  {
-    name;
-    version;
-    summary = name ^ " itself";
-    description = "";
-    urls = [];
-    provides = [ "cmd:" ^ name ];
-    copyrights = [];
-    licenses = [];
-  }
-
-type computer = {
-  mutable offered : P.package list;
-  mutable installed : P.package list;
-  mutable saved : P.package list;
-  mutable plan : P.change -> string list -> P.plan;
-  mutable save_fails : string option;
-  mutable change_fails : string option;
-  mutable fetches : (P.progress -> unit) -> unit;  (** Before a change. *)
-  mutable system : S.system option;
-  mutable on_airos : bool;
-  mutable found : (S.found, S.error) result;
-  mutable install : unit -> (unit, [ S.error | `Cancelled ]) result;
-  mutable done_ : string list;  (** What was done, newest first. *)
-  mutable skipped : string;  (** As the setting keeps it. *)
-  mutable skipped_system : string;  (** As its setting keeps it. *)
-  mutable fraction : float option;  (** Of air/OS's update. *)
-  mutable stoppable : bool;  (** Whether air/OS's update still stops. *)
-  mutable add_fails : string option;  (** Package Kit's word for it. *)
-}
-
-let verb : P.change -> string = function
-  | Install -> "install"
-  | Uninstall -> "uninstall"
-  | Update -> "update"
-
-let simple : P.change -> string list -> P.plan =
- fun change names ->
-  match change with
-  | Install -> { install = names; uninstall = [] }
-  | Uninstall -> { install = []; uninstall = names }
-  | Update -> { install = names; uninstall = names }
-
-let computer () =
-  {
-    offered = [];
-    installed = [ package "nano"; package "wifi"; package "haiku" ];
-    saved = [];
-    plan = simple;
-    save_fails = None;
-    change_fails = None;
-    fetches = (fun _on_progress -> ());
-    on_airos = true;
-    system = None;
-    found = Ok (Newest { notes = "" });
-    install = (fun () -> Ok ());
-    done_ = [];
-    skipped = "";
-    skipped_system = "";
-    stoppable = true;
-    fraction = Some 0.5;
-    add_fails = None;
-  }
-
-let note c what = c.done_ <- what :: c.done_
-let named names (p : P.package) = List.mem p.name names
-
-(* Package Kit's part: the plan asked about, and then carried out. *)
-let change c change names ~confirm ~on_progress =
-  let plan = c.plan change names in
-  if not (confirm plan) then Error `Declined
-  else begin
-    c.fetches on_progress;
-    on_progress P.Applying;
-    match c.change_fails with
-    | Some why -> Error (`Package_kit why)
-    | None ->
-        note c (verb change ^ " " ^ String.concat " " names);
-        let known = c.offered @ c.saved in
-        c.installed <-
-          List.filter (named plan.install) known
-          @ List.filter
-              (Fun.negate (named (plan.install @ plan.uninstall)))
-              c.installed;
-        Ok ()
-  end
-
-let save c names =
-  match c.save_fails with
-  | Some why -> Error (`Saved why)
-  | None ->
-      List.iter (fun name -> note c ("save " ^ name)) names;
-      c.saved <- List.filter (named names) c.installed @ c.saved;
-      Ok ()
-
-(* Filed as a store would file them. *)
-let load c () =
-  let repositories : P.repository list =
-    [
-      {
-        name = "far";
-        base_url = "https://example.org";
-        identifier = "far";
-        packages = c.offered;
-      };
-    ]
-  in
-  Ok
-    ( repositories,
-      C.make
-        ~listing:(fun ?repository:_ name ->
-          {
-            C.unlisted with
-            categories =
-              (match name with
-              | "git" -> [ C.Development ]
-              | "airos_lame" -> [ C.Audio ]
-              | _ -> []);
-          })
-        ~compare:String.compare ~repositories ~installed:c.installed
-        ~saved:c.saved )
-
-let does c what () =
-  note c what;
-  Ok ()
-
-let does_reopen c () = note c "reopen"
-
-let screens c ~wait : Bento_screens.Computer.t =
-  {
-    packages =
-      {
-        load = load c;
-        change = change c;
-        save = save c;
-        refresh = (fun _name -> Ok ());
-        add_repository =
-          (fun url ->
-            match c.add_fails with
-            | Some why -> Error (`Package_kit why)
-            | None -> Ok url);
-        remove_repository = (fun _name -> Ok ());
-        store = (fun _ -> Depot.empty);
-        fetch_store = (fun _ -> []);
-        fetch = (fun ~url _ -> Error (url ^ ": no network here"));
-      };
-    system =
-      {
-        on_airos = c.on_airos;
-        read = (fun () -> c.system);
-        check = (fun () -> c.found);
-        install =
-          (fun id ->
-            note c ("install " ^ id);
-            c.install ());
-        cancel = (fun () -> note c "cancel");
-        progress =
-          (fun () ->
-            {
-              doing = "Downloading";
-              fraction = c.fraction;
-              stoppable = c.stoppable;
-            });
-        go_back = (fun v -> does c ("go back " ^ v.state) ());
-        retry = does c "retry";
-        keep_running = does c "keep";
-        discard =
-          (fun () ->
-            note c "discard";
-            c.system <-
-              Option.map
-                (fun (s : S.system) -> { s with paused = false })
-                c.system;
-            Ok ());
-        restart = does c "restart";
-        settings = (fun () -> { check_daily = true; versions_to_keep = 2 });
-        set_settings = (fun _settings -> Ok ());
-      };
-    flag =
-      (fun name ~default ->
-        let value, set =
-          R.create_signal (default || String.equal name "show libraries")
-        in
-        ( value,
-          fun answer ->
-            R.set set answer;
-            Ok () ));
-    text =
-      (fun name ~default ->
-        let value, set =
-          R.create_signal
-            (if String.equal name "skipped updates" then c.skipped
-             else if String.equal name "skipped system update" then
-               c.skipped_system
-             else default)
-        in
-        ( value,
-          fun answer ->
-            R.set set answer;
-            Ok () ));
-    wait;
-    reopen = does_reopen c;
-  }
+include Fake_computer
 
 (* The screen once [ready], or as it is after two seconds, for the check to
    show. *)
@@ -253,7 +45,7 @@ let running c f () =
        in
        go 1000);
   let wait _span = Eio.Time.Mono.sleep_span clock moment in
-  let on = screens c ~wait in
+  let on = make c ~wait in
   let repositories, entries =
     Result.fold ~ok:Fun.id ~error:(fun _ -> ([], [])) (load c ())
   in
@@ -496,6 +288,43 @@ let queued_is_blocked =
       shows t "air/OS's update starts when you restart";
       did t c [ "install new" ])
 
+(* A server that does not answer holds up what asks it, and nothing else. *)
+let unanswered = Eio.Fiber.await_cancel
+
+let installs_while_looking name silent =
+  test name
+    ~with_:(fun c ->
+      newer c;
+      silent c)
+    (fun t c ->
+      start_update t;
+      did t c [ "install new" ];
+      shows t "Restart to finish")
+
+let installs_without_a_repository =
+  installs_while_looking "installs while a repository does not answer" (fun c ->
+      c.refresh <- unanswered;
+      c.install <-
+        (fun () ->
+          at Restart_needed c;
+          Ok ()))
+
+let installs_without_a_store =
+  installs_while_looking "installs while a store does not answer" (fun c ->
+      c.fetch_store <- unanswered;
+      c.install <-
+        (fun () ->
+          at Restart_needed c;
+          Ok ()))
+
+let changes_without_a_repository =
+  test "a package is changed while a repository does not answer"
+    ~with_:(fun c -> c.refresh <- unanswered)
+    (fun t c ->
+      opened t "nano";
+      Headless.press t "Uninstall";
+      did t c [ "save nano"; "uninstall nano" ])
+
 let update_between_files =
   test "between files the bar stays" ~with_:newer (fun t c ->
       let installed, finish = Eio.Promise.create () in
@@ -696,6 +525,45 @@ let repository_none =
       adding t "https://pkg.getsente.io";
       shows t "There is no repository at https://pkg.getsente.io.")
 
+let repositories t =
+  Headless.press t "Repositories…";
+  Headless.settle t
+
+let other = ("other", "https://other.org/other")
+
+let repositories_unreadable =
+  test "a list of repositories that cannot be read is told of"
+    ~with_:(fun c -> c.known <- Error "it is damaged")
+    (fun t _c ->
+      repositories t;
+      shows t "it is damaged")
+
+let repository_window_closed =
+  test "a repository is added though its window closes" (fun t c ->
+      let answered, answer = Eio.Promise.create () in
+      c.adds <- (fun () -> Eio.Promise.await answered);
+      adding t (snd other);
+      Headless.close t "Repositories";
+      Headless.settle t;
+      Eio.Promise.resolve answer ();
+      did t c [ "add " ^ snd other ];
+      Headless.select t "Updates";
+      hides t "Adding the repository…")
+
+let opened_by_its_file =
+  test "an installed app is called and opened by its file"
+    ~with_:(fun c ->
+      c.apps <- [ "Big Paint" ];
+      c.installed <-
+        [ { (package "bigpaint") with provides = [ "app:big_paint" ] } ])
+    (fun t c ->
+      Headless.edit t ~label:"Search:" "bigpaint";
+      Headless.settle t;
+      Headless.press t "Big Paint";
+      Headless.settle t;
+      Headless.press t "Open";
+      did t c [ "start /boot/system/apps/Big Paint" ])
+
 let no_network =
   test "no network is told of"
     ~with_:(fun c ->
@@ -847,8 +715,10 @@ let () =
           install_taking_away;
           install_replacing_the_system;
           told_at_the_foot;
+          changes_without_a_repository;
           change_that_fails;
           emptied_section;
+          opened_by_its_file;
         ] );
       ( "updates",
         [
@@ -857,6 +727,8 @@ let () =
           all_grouped;
           repository_bare;
           repository_none;
+          repositories_unreadable;
+          repository_window_closed;
           updates_all;
           updates_unticked;
           updates_skipped;
@@ -873,6 +745,8 @@ let () =
           blocked_until_restart;
           restarts_for_it;
           queued_is_blocked;
+          installs_without_a_repository;
+          installs_without_a_store;
           update_paused;
           update_past_stopping;
           update_discarded;

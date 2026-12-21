@@ -1,0 +1,17 @@
+; What Bento does and what is going on, which the window shows.
+
+(library
+ (name work)
+ (libraries
+  guitype
+  guitype.haiku
+  guitype-web
+  catalogue
+  depot
+  decision
+  saved
+  logs
+  system_update
+  eio
+  eio.unix
+  mtime))

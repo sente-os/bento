@@ -246,7 +246,32 @@ let a_failed_server_keeps_what_it_had () =
     (category_names
        (Depot.listing (Depot.read ~folder repositories) "ditty").categories)
 
+(* Nothing else yields once the icons are fetched, so a fiber gets to run
+   before they are all there only if they are unpacked elsewhere. *)
+let the_rest_goes_on () =
+  let at, fetch = server () in
+  serve at;
+  let updating = ref true and went_on = ref false in
+  Eio.Fiber.both
+    (fun () ->
+      ignore
+        (Depot.update ~fetch ~folder:(temporary ()) [ repository ours ]
+          : string list);
+      updating := false)
+    (fun () -> went_on := !updating);
+  Alcotest.(check bool) "went on" true !went_on
+
+let icons_not_written () =
+  let at, fetch = server () in
+  serve at;
+  let folder = temporary () in
+  write (folder / "pkg.getsente.io" / "icons") "a file, not a folder";
+  Alcotest.(check int)
+    "Haiku's server and ours" 2
+    (List.length (Depot.update ~fetch ~folder [ repository ours ]))
+
 let () =
+  Eio_main.run @@ fun _env ->
   Alcotest.run "depot"
     [
       ( "files",
@@ -264,5 +289,9 @@ let () =
             another_repository_nothing;
           Alcotest.test_case "a failed server keeps what it had" `Quick
             a_failed_server_keeps_what_it_had;
+          Alcotest.test_case "the rest goes on beside its icons" `Quick
+            the_rest_goes_on;
+          Alcotest.test_case "icons that cannot be written are told of" `Quick
+            icons_not_written;
         ] );
     ]

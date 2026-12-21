@@ -4,102 +4,30 @@
    it is installed or uninstalled.
    The catalogue is read from the local caches before the window opens, so
    it opens with everything in it, and again after each change; looking for
-   updates fetches the caches again, at start unless the settings say not.
+   updates, as it does at start, fetches the caches again.
 
    Changes are made one at a time, in the order asked: one asked while
    another runs waits for it, and browsing goes on meanwhile. *)
 
 open Guitype
-module Haiku = Guitype_haiku
-module Package_kit = Haiku.Package_kit
+module Package_kit = Guitype_haiku.Package_kit
 module R = Reactive
 module Banner = Views.Banner
 module Gallery = Views.Gallery
 module Icon_button = Views.Icon_button
 module C = Catalogue
-module Names = Map.Make (String)
-
-(* Where a change asked for has got to. *)
-type stage =
-  | Waiting
-  | Preparing  (** Working out what else the change takes along. *)
-  | Checking  (** The repositories' checksums, fetched before anything. *)
-  | Downloading of { package : string; fraction : float }
-  | Applying
-
-type task = { change : Package_kit.change; stage : stage }
-
-(* A change that did not come off, and why, for its package's page. *)
-type failure = { attempted : Package_kit.change; why : string }
-
-(* What is being done to the repositories, as a person reads it. *)
-type repository_status = Idle | Working of string
-
-(* What the last look for updates came to. *)
-type look = Not_yet | Looked | Failed of string
+module W = Work.Packages
+module System = Work.System
 
 type model = {
-  computer : Computer.packages;
-  entries : C.entry list R.accessor;
-  set_entries : C.entry list R.setter;
-  tasks : task Names.t R.accessor;
-  set_tasks : task Names.t R.setter;
-  failures : failure Names.t R.accessor;
-  set_failures : failure Names.t R.setter;
-  repositories : Package_kit.repository list R.accessor;
-  set_repositories : Package_kit.repository list R.setter;
-  store : Depot.t R.accessor;
-  set_store : Depot.t R.setter;
-  fetched : int R.accessor;  (** Screenshots fetched, so a page shows them. *)
-  set_fetched : int R.setter;
-  repository_status : repository_status R.accessor;
-  set_repository_status : repository_status R.setter;
-  look : look R.accessor;
-  set_look : look R.setter;
-  system : System_page.t;
-  pause : unit -> unit;  (** Before something is tried again. *)
+  work : W.t;
   turn : float R.accessor;  (** Of the rings of changes that go on. *)
-  one_at_a_time : Eio.Mutex.t;
-  reopen : unit -> unit;
 }
-
-let reload m =
-  Result.map
-    (fun (repositories, entries) ->
-      R.set m.set_repositories repositories;
-      R.set m.set_store (m.computer.store repositories);
-      R.set m.set_entries entries)
-    (m.computer.load ())
-
-let find name entries =
-  List.find_opt (fun (e : C.entry) -> String.equal e.package.name name) entries
 
 let verb = function
   | Package_kit.Install -> "install"
   | Uninstall -> "uninstall"
   | Update -> "update"
-
-(* Everyday words for what went wrong: what it means where it is known,
-   Package Kit's own words where it is not. *)
-let failure change names = function
-  | `Declined -> None
-  | `Package_kit message -> (
-      match C.missing message with
-      | Some needed ->
-          Some
-            (Printf.sprintf
-               "%s cannot be %s: it needs %s, which none of your repositories \
-                offers."
-               (Decision.and_list names)
-               (match change with
-               | Package_kit.Install -> "installed"
-               | Update -> "updated"
-               | Uninstall -> "uninstalled")
-               needed)
-      | None ->
-          Some
-            (Printf.sprintf "Could not %s %s. Package Kit says: %s"
-               (verb change) (Decision.and_list names) message))
 
 (* A package file is named name-version-revision-architecture.hpkg, and a
    package's name has no hyphen. *)
@@ -108,8 +36,8 @@ let package_of_file file =
   | Some i -> String.sub file 0 i
   | None -> file
 
-let stage_text change = function
-  | Waiting -> "Waiting for another change to finish"
+let stage_text change : W.stage -> string = function
+  | Waiting -> System_page.waiting
   | Preparing -> ""
   | Checking -> "Checking the repositories"
   | Downloading { package; _ } -> "Downloading " ^ package_of_file package
@@ -119,208 +47,16 @@ let stage_text change = function
       | Uninstall -> "Uninstalling"
       | Update -> "Updating")
 
-(* The checksums are fetched as packages are, under their own names. *)
-let stage_of_progress : Package_kit.progress -> stage = function
-  | Downloading { package; fraction } ->
-      if String.ends_with ~suffix:".hpkg" package then
-        Downloading { package; fraction }
-      else Checking
-  | Applying -> Applying
-
-let set_stage m name stage =
-  R.update m.set_tasks
-    (Names.update name (Option.map (fun t -> { t with stage })))
-
-(* Whether a change goes on, asked of the person where it is theirs to say.
-   What it takes away has a copy kept first, or does not go. [along] may go
-   without asking, and [agree] has the last word. *)
-let confirm m ~ask ~along ~agree change names (plan : Package_kit.plan) =
-  let refuse why =
-    List.iter
-      (fun name ->
-        R.update m.set_failures (Names.add name { attempted = change; why }))
-      names;
-    false
-  in
-  let is_local name =
-    List.exists
-      (fun (r : Package_kit.repository) ->
-        String.equal r.name name
-        && Option.is_some (Package_kit.local_folder r.base_url))
-      (R.get m.repositories)
-  in
-  let go_on () =
-    let gone = C.to_save ~is_local (R.get m.entries) (Decision.removed plan) in
-    match m.computer.save gone with
-    | Ok () -> Result.fold ~ok:(fun () -> true) ~error:refuse (agree plan)
-    | Error e ->
-        refuse
-          (Printf.sprintf
-             "Nothing was changed: Bento keeps a copy of what it uninstalls, \
-              and could not, as %s."
-             (Saved.error_to_string e))
-  in
-  let others = List.filter (fun name -> not (List.mem name names)) along in
-  let asked_about : Package_kit.plan =
-    {
-      plan with
-      uninstall =
-        List.filter (fun name -> not (List.mem name others)) plan.uninstall;
-    }
-  in
-  let on_airos = m.system.computer.on_airos in
-  match Decision.make ~on_airos ~ask change names asked_about with
-  | Go -> go_on ()
-  | Refuse why -> refuse why
-  | Ask { text; keep; go; grave } ->
-      let kind : Dialog.kind option = if grave then Some Warning else None in
-      Dialog.alert ?kind ~text ~buttons:[ (keep, false); (go, true) ] ()
-      && go_on ()
-
-let own_version m =
-  Option.bind
-    (find C.own (R.get m.entries))
-    (fun (e : C.entry) ->
-      match e.status with
-      | Installed { version } | Updatable { installed = version } ->
-          Some version
-      | Available -> None)
-
-(* Bento, replaced, is the old one until it is opened again. Asked once what
-   was chosen with it is done, and not when air/OS waits for a restart, which
-   opens the new one anyway; nothing is cut off by reopening. *)
-let offer_reopen m =
-  App.fork (fun () ->
-      Eio.Mutex.use_ro m.one_at_a_time ignore;
-      if
-        (not (System_page.unsettled m.system))
-        && Dialog.alert
-             ~text:"Bento was updated. Reopen it to use the new version."
-             ~buttons:[ ("Later", false); ("Reopen", true) ]
-             ()
-      then Eio.Mutex.use_ro m.one_at_a_time m.reopen)
-
-(* One change of [names] together: an update of all of them, or of one. To
-   [ask] is for an uninstall that a slip of the mouse could start. Waits for
-   its turn and until it is made: whether it was. *)
-let change_now ?(ask = false) ?(along = []) ?(agree = fun _plan -> Ok ()) m
-    change names =
-  let each f = List.iter f names in
-  let fail why =
-    each (fun name ->
-        R.update m.set_failures (Names.add name { attempted = change; why }))
-  in
-  (* Told in an alert, with the way on, rather than as a failure. *)
-  let unsettled () =
-    let is = System_page.unsettled m.system in
-    if is then App.fork (fun () -> System_page.warn_unsettled m.system);
-    is
-  in
-  if unsettled () then false
-  else begin
-    each (fun name ->
-        R.update m.set_failures (Names.remove name);
-        R.update m.set_tasks (Names.add name { change; stage = Waiting }));
-    Eio.Mutex.use_ro m.one_at_a_time (fun () ->
-        let before = own_version m in
-        let made =
-          (* air/OS may have been changed while this waited. *)
-          (not (unsettled ()))
-          && begin
-            let first : stage =
-              match change with
-              | Install | Update -> Checking
-              | Uninstall -> Preparing
-            in
-            each (fun name -> set_stage m name first);
-            let result =
-              m.computer.change change names
-                ~confirm:(confirm m ~ask ~along ~agree change names)
-                ~on_progress:(fun p ->
-                  let stage = stage_of_progress p in
-                  each (fun name -> set_stage m name stage))
-            in
-            match result with
-            | Ok () ->
-                Result.iter_error
-                  (fun e -> fail (Package_kit.error_to_string e))
-                  (reload m);
-                true
-            | Error e ->
-                Option.iter fail (failure change names e);
-                false
-          end
-        in
-        each (fun name -> R.update m.set_tasks (Names.remove name));
-        if made && not (Option.equal String.equal before (own_version m)) then
-          offer_reopen m;
-        made)
-  end
-
-let request ?ask m change names =
-  App.fork (fun () -> ignore (change_now ?ask m change names : bool))
-
-(* Adding, removing or refreshing repositories rewrites what the catalogue
-   reads, as a change of packages does, so they take turns. A failure is
-   told once the turn is over, so its alert holds up no change. *)
-let repository_work m ~doing ~on_failure work =
-  R.set m.set_repository_status (Working doing);
-  App.fork (fun () ->
-      let result =
-        Eio.Mutex.use_ro m.one_at_a_time (fun () ->
-            let result =
-              Result.bind (work ()) (fun () ->
-                  Result.map_error Package_kit.error_to_string (reload m))
-            in
-            R.set m.set_repository_status Idle;
-            result)
-      in
-      Result.iter_error on_failure result)
-
-(* Each repository is asked, though one before it did not answer. *)
-let look_for_updates m =
-  System_page.look m.system;
-  (* A server's name is now and then not found, and is the next time. *)
-  let rec refresh tries (r : Package_kit.repository) =
-    match m.computer.refresh r.name with
-    | Ok () -> None
-    | Error _ when tries > 1 ->
-        m.pause ();
-        refresh (tries - 1) r
-    | Error e ->
-        Some
-          (Printf.sprintf
-             "Could not reach %s, so what it offers may be newer than shown. %s"
-             r.name
-             (Package_kit.error_to_string e))
-  in
-  repository_work m ~doing:"Looking for updates…"
-    ~on_failure:(fun why -> R.set m.set_look (Failed why))
-    (fun () ->
-      let unreached = List.filter_map (refresh 4) (R.get m.repositories) in
-      (* What a store shows is no reason to stop: a page goes without. *)
-      List.iter
-        (fun why -> Logs.warn (fun f -> f "store data: %s" why))
-        (m.computer.fetch_store (R.get m.repositories));
-      match unreached with
-      | [] ->
-          R.set m.set_look Looked;
-          Ok ()
-      | why :: _ ->
-          Result.bind
-            (Result.map_error Package_kit.error_to_string (reload m))
-            (fun () -> Error why))
-
 (* What a card says under the summary: how a change is getting on, that
    one failed, or that the package is installed. *)
 let card_status m (e : C.entry) =
-  match Names.find_opt e.package.name (R.get m.tasks) with
+  match W.task m.work e.package.name with
   | Some { change; stage } -> (
       match stage_text change stage with
       | "" -> stage_text change Applying
       | text -> text)
   | None -> (
-      match (Names.find_opt e.package.name (R.get m.failures), e.status) with
+      match (W.failure m.work e.package.name, e.status) with
       | Some { attempted; _ }, _ -> "Could not " ^ verb attempted
       | None, Installed _ -> "Installed"
       | None, Updatable _ -> "Update available"
@@ -333,19 +69,18 @@ let card_status m (e : C.entry) =
 let going_on m =
   let under_way =
     List.filter
-      (fun (_, t) ->
+      (fun (_, (t : W.task)) ->
         match t.stage with
         | Waiting -> false
         | Preparing | Checking | Downloading _ | Applying -> true)
-      (Names.bindings (R.get m.tasks))
+      (W.tasks m.work)
   in
   match under_way with
-  | [] -> System_page.going_on m.system
+  | [] -> System_page.going_on (W.system m.work)
   | (name, { change; stage }) :: rest ->
       let what =
         match rest with
-        | [] ->
-            Option.fold ~none:name ~some:C.title (find name (R.get m.entries))
+        | [] -> Option.fold ~none:name ~some:C.title (W.find m.work name)
         | _ :: _ -> Printf.sprintf "%d packages" (List.length under_way)
       in
       let doing = stage_text change Applying ^ " " ^ what in
@@ -390,111 +125,38 @@ module Foot = struct
 end
 
 (* What a card's button does. *)
-let card_change (e : C.entry) : Package_kit.change option =
-  match e.status with
-  | Available -> Some Install
-  | Updatable _ -> Some Update
-  | Installed _ ->
-      if Decision.can_uninstall e.package.name then Some Uninstall else None
+let card_change e =
+  List.find_opt
+    (fun change -> Decision.can change e)
+    [ Package_kit.Install; Update; Uninstall ]
 
 (* How far the change of a card's package has got, as its button shows it. *)
 let card_progress m (e : C.entry) : Icon_button.progress =
-  match Names.find_opt e.package.name (R.get m.tasks) with
+  match W.task m.work e.package.name with
   | None -> Ready
   | Some { stage = Waiting; _ } -> Filled 0.
   | Some { stage = Downloading { fraction; _ }; _ } -> Filled fraction
   | Some { stage = Preparing | Checking | Applying; _ } ->
       Turning (R.get m.turn)
 
-let apps_folder = "/boot/system/apps"
+(* An installed app's name as its file has it; the rest as the catalogue
+   says. *)
+let title m e =
+  Option.fold ~none:(C.title e) ~some:Filename.basename (W.app m.work e)
 
-(* An installed app's file in the apps folder: its name is the package's
-   app: but for case, which Haiku drops from a resolvable. *)
-let app_file (e : C.entry) =
-  match (C.is_installed e, C.app_name e.package) with
-  | true, Some name -> (
-      let wanted = String.map (function ' ' -> '_' | c -> c) name in
-      match Sys.readdir apps_folder with
-      | files ->
-          Array.find_opt
-            (fun file ->
-              String.equal wanted
-                (String.lowercase_ascii
-                   (String.map (function ' ' -> '_' | c -> c) file)))
-            files
-      | exception Sys_error _ -> None)
-  | (true | false), _ -> None
-
-(* The program Open starts: an installed app's, but Bento's own, which
-   runs already. *)
-let program e =
-  if String.equal e.C.package.name C.own then None
-  else Option.map (Filename.concat apps_folder) (app_file e)
-
-let can_open e = Option.is_some (program e)
-
-let start path =
-  match Program.start path with
+let open_app m e =
+  match W.open_app m.work e with
   | Ok () -> ()
   | Error why ->
       Dialog.tell ~kind:Stop
-        (Printf.sprintf "Bento could not open %s: %s" (Filename.basename path)
+        (Printf.sprintf "Bento could not open %s: %s" (title m e)
            (Program.error_to_string why))
-
-let open_app e = Option.iter start (program e)
-
-(* An installed app's name as its file has it; the rest as the catalogue
-   says. *)
-let title e = match app_file e with Some file -> file | None -> C.title e
-
-(* The pictures of an entry its repository carries, where that is on this
-   computer. *)
-let in_folder m (e : C.entry) =
-  match e.source with
-  | Local | Saved -> C.no_pictures
-  | Repository name ->
-      List.find_opt
-        (fun (r : Package_kit.repository) -> String.equal r.name name)
-        (R.get m.repositories)
-      |> Fun.flip Option.bind (fun (r : Package_kit.repository) ->
-          Package_kit.local_folder r.base_url)
-      |> Option.fold ~none:C.no_pictures ~some:(fun folder ->
-          C.pictures ~folder e.package.name)
-
-let repository_of (e : C.entry) =
-  match e.source with Repository name -> Some name | Local | Saved -> None
-
-(* Else what the store shows of it, as fetched. *)
-let pictures m (e : C.entry) =
-  ignore (R.get m.fetched : int);
-  match in_folder m e with
-  | { icon = None; background = None; logo = None; screenshots = [] } ->
-      Depot.pictures (R.get m.store) ?repository:(repository_of e)
-        e.package.name
-  | found -> found
-
-(* A page's screenshots are fetched as it opens, as HaikuDepot's are. *)
-let fetch_screenshots m (e : C.entry) =
-  match
-    Depot.missing
-      (R.untrack (fun () -> R.get m.store))
-      ?repository:(repository_of e) e.package.name
-  with
-  | [] -> ()
-  | missing ->
-      App.fork (fun () ->
-          List.iter
-            (fun (url, file) ->
-              match m.computer.fetch ~url file with
-              | Ok () -> R.update m.set_fetched succ
-              | Error why -> Logs.warn (fun f -> f "store data: %s" why))
-            missing)
 
 (* An installed app's own icon, as Tracker shows it; another's from its
    repository, or else the system's for what it is. *)
 let icon_of m (e : C.entry) : Icon.source =
-  match (app_file e, (pictures m e).icon, e.kind) with
-  | Some file, _, App -> File (Filename.concat apps_folder file)
+  match (W.app m.work e, (W.pictures m.work e).icon, e.kind) with
+  | Some program, _, App -> File program
   | (Some _ | None), Some icon, _ -> Picture icon
   | None, None, App -> Type "application/x-vnd.Be-elfexecutable"
   | (Some _ | None), None, Tool -> Type "application/x-vnd.Haiku-Terminal"
@@ -507,7 +169,7 @@ module Card = struct
     let m = R.get model and e () = (R.get entry : C.entry) in
     <Tile
       icon=(icon_of m (e ())) on_click=(fun () -> on_open (e ()).package.name)>
-      <Tile.Name>(title (e ()))</Tile.Name>
+      <Tile.Name>(title m (e ()))</Tile.Name>
       <Tile.Text>(e ()).package.summary</Tile.Text>
       <Row>
         <Tile.Text>(card_status m (e ()))</Tile.Text>
@@ -523,12 +185,13 @@ module Card = struct
                      ~some:(fun change ->
                        String.capitalize_ascii (verb change)
                        ^ " "
-                       ^ title (e ()))
+                       ^ title m (e ()))
                      (card_change (e ())))
               on_click=(fun () ->
                          Option.iter
                            (fun change ->
-                             request ~ask:true m change [ (e ()).package.name ])
+                             W.request ~ask:true m.work change
+                               [ (e ()).package.name ])
                            (card_change (e ())))
             />)
         </Show>
@@ -541,10 +204,10 @@ end
 module Update_card = struct
   let make ~model ~entry ~is_chosen ~on_choose ~on_open () =
     let m = R.get model and e () = (R.get entry : C.entry) in
-    let busy () = Names.mem (e ()).package.name (R.get m.tasks) in
+    let busy () = Option.is_some (W.task m.work (e ()).package.name) in
     <Tile
       icon=(icon_of m (e ())) on_click=(fun () -> on_open (e ()).package.name)>
-      <Tile.Name>(title (e ()))</Tile.Name>
+      <Tile.Name>(title m (e ()))</Tile.Name>
       <Tile.Text>(e ()).package.summary</Tile.Text>
       <Row>
         <Tile.Text>(card_status m (e ()))</Tile.Text>
@@ -595,22 +258,6 @@ module Update_shelf = struct
         </Column>)
     </Show>
 end
-
-(* An update left unticked, by its package and the version it would
-   bring, kept as "name=version" between commas. *)
-let skipped_of text =
-  String.split_on_char ',' text
-  |> List.filter_map (fun pair ->
-      match String.index_opt pair '=' with
-      | Some i ->
-          Some
-            ( String.sub pair 0 i,
-              String.sub pair (i + 1) (String.length pair - i - 1) )
-      | None -> None)
-
-let skipped_text pairs =
-  String.concat ","
-    (List.map (fun (name, version) -> name ^ "=" ^ version) pairs)
 
 (* A kind's entries as tiles, while it has any, under its heading when
    [headed]: where there are others. *)
@@ -704,7 +351,7 @@ let section_icon m : section -> Icon.source = function
   | Category Development -> Type "text/x-source-code"
   | Category Education -> Type "application/x-vnd.Be-bookmark"
   | Category Games -> (
-      match find "games" (R.get m.entries) with
+      match W.find m.work "games" with
       | Some e -> icon_of m e
       | None -> Type "application/x-vnd.Be-elfexecutable")
   | Category Graphics -> Type "image"
@@ -718,7 +365,7 @@ let section_icon m : section -> Icon.source = function
 (* The sidebar's lines: Bento's own sections, then each category that
    has something to show. *)
 let sidebar m ~libraries =
-  let entries = R.get m.entries in
+  let entries = W.entries m.work in
   let entry section text =
     Sidebar.Entry { icon = section_icon m section; text; value = section }
   in
@@ -733,8 +380,8 @@ let sidebar m ~libraries =
     List.length (shown_in Updates ~libraries entries)
     +
     if
-      Option.is_some (System_page.newer m.system)
-      || System_page.unsettled m.system
+      Option.is_some (System.newer (W.system m.work))
+      || System.unsettled (W.system m.work)
     then 1
     else 0
   in
@@ -769,39 +416,24 @@ let keep_text = keep_flag
    then command-line tools, and for updates the rest, with Update all. *)
 let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
     ~on_system =
-  let skipped_now () = skipped_of (R.get (fst skipped)) in
-  let is_skipped name version =
-    List.exists
-      (fun (n, v) -> String.equal n name && String.equal v version)
-      (skipped_now ())
-  in
-  (* Kept only for what is still offered: a newer one is ticked again. *)
-  let set_skipped name version yes =
-    let offered (n, v) =
-      List.exists
-        (fun (e : C.entry) ->
-          String.equal e.package.name n && String.equal e.package.version v)
-        (updatable (R.get m.entries))
-    in
-    let others =
-      List.filter
-        (fun (n, v) -> offered (n, v) && not (String.equal n name))
-        (skipped_now ())
-    in
-    keep_text (snd skipped)
-      (skipped_text (if yes then others else (name, version) :: others))
-  in
+  let skipped_now () = Work.Skipped.of_text (R.get (fst skipped)) in
   let is_chosen (e : C.entry) =
-    not (is_skipped e.package.name e.package.version)
+    not
+      (Work.Skipped.mem (skipped_now ()) ~name:e.package.name
+         ~version:e.package.version)
   in
-  let on_choose (e : C.entry) yes =
-    set_skipped e.package.name e.package.version yes
+  let on_choose e yes =
+    keep_text (snd skipped)
+      (Work.Skipped.to_text
+         (Work.Skipped.set (skipped_now ())
+            ~offered:(updatable (W.entries m.work))
+            e (not yes)))
   in
   (* air/OS's release left unticked, by its id, a text of its own: a
      release's words are its feed's, and may hold what parts the packages'
      pairs. A newer one is ticked again. *)
   let system_chosen () =
-    match System_page.newer m.system with
+    match System.newer (W.system m.work) with
     | Some r -> not (String.equal r.id (R.get (fst skipped_system)))
     | None -> false
   in
@@ -809,17 +441,17 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
     Option.iter
       (fun (r : System_update.release) ->
         keep_text (snd skipped_system) (if yes then "" else r.id))
-      (System_page.newer m.system)
+      (System.newer (W.system m.work))
   in
   let all =
     R.create_memo (fun () ->
-        shown_in (R.get section) ~libraries:(R.get libraries) (R.get m.entries))
+        shown_in (R.get section) ~libraries:(R.get libraries) (W.entries m.work))
   in
   let kind k = R.create_memo (fun () -> of_kind k (R.get all)) in
   let updates () = same_section (R.get section) Updates in
   let apps = kind App and tools = kind Tool and others = kind Other in
-  let system () = Option.is_some (R.get m.system.system) in
-  let system_waits () = updates () && System_page.pending m.system in
+  let system () = Option.is_some (System.system (W.system m.work)) in
+  let system_waits () = updates () && System.pending (W.system m.work) in
   (* The way to its older versions. *)
   let system_installed () =
     system () && same_section (R.get section) Installed
@@ -853,33 +485,35 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
       (fun (e : C.entry) -> e.package.name)
       (List.filter is_chosen (R.get all))
   in
-  let system_ticked () = system_chosen () && System_page.is_idle m.system in
+  let system_ticked () = system_chosen () && System.is_idle (W.system m.work) in
   let chosen_count () =
     List.length (chosen ()) + if system_ticked () then 1 else 0
   in
   let waiting () =
     List.length (R.get all)
-    + match System_page.newer m.system with Some _ -> 1 | None -> 0
+    + match System.newer (W.system m.work) with Some _ -> 1 | None -> 0
   in
   let looking () =
-    System_page.looking m.system
-    || match R.get m.repository_status with Working _ -> true | Idle -> false
+    System.looking (W.system m.work) || Repositories.is_working m.work
   in
   let failed () =
-    match (R.get m.look, R.get m.system.look) with
+    match (W.last_look m.work, System.last_look (W.system m.work)) with
     | Failed _, _ | _, Failed _ -> true
     | (Not_yet | Looked), (Not_yet | Looking | Newest _ | Newer _) -> false
   in
   let busy () =
-    List.exists (fun name -> Names.mem name (R.get m.tasks)) (names ())
+    List.exists (fun name -> Option.is_some (W.task m.work name)) (names ())
   in
   let text () =
     <Column spacing=No_spacing>
       <Heading>
-        (match (R.get m.repository_status, R.get m.look, waiting ()) with
-        | Working text, _, _ -> text
-        | Idle, _, _ when System_page.unsettled m.system ->
-            System_page.standing m.system
+        (match (W.repository_work m.work, W.last_look m.work, waiting ()) with
+        | ( ((Looking | Adding | Enabling _ | Disabling _ | Deleting _) as work),
+            _,
+            _ ) ->
+            Repositories.working_text work
+        | Idle, _, _ when System.unsettled (W.system m.work) ->
+            System_page.standing (W.system m.work)
         | Idle, _, 1 -> "1 update"
         | Idle, _, n when n > 0 -> Printf.sprintf "%d updates" n
         | Idle, _, _ when looking () -> "Looking for updates…"
@@ -901,7 +535,8 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
   let actions () =
     <Row>
       <Button
-        enabled=(not (looking ())) on_click=(fun () -> look_for_updates m)>
+        enabled=(not (looking ()))
+        on_click=(fun () -> W.look_for_updates m.work)>
         "Look for updates"
       </Button>
       <Show when_=(waiting () > 0)>
@@ -911,11 +546,11 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
             on_click=(fun () ->
                        (match chosen () with
                        | [] -> ()
-                       | names -> request m Update names);
+                       | names -> W.request m.work Update names);
                        if system_ticked () then
                          Option.iter
-                           (System_page.install m.system)
-                           (System_page.newer m.system))>
+                           (System.install (W.system m.work))
+                           (System.newer (W.system m.work)))>
             "Update"
           </Button>)
       </Show>
@@ -929,12 +564,12 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
              ~icon:(fun () -> section_icon m Updates)
              ~text:(text ()) ~actions:(actions ()) ())
           <Show
-            when_=(match R.get m.look with
+            when_=(match W.last_look m.work with
                   | Failed _ -> true
                   | Not_yet | Looked -> false)>
             (fun () ->
               <Paragraph>
-                (match R.get m.look with
+                (match W.last_look m.work with
                 | Failed why -> why
                 | Not_yet | Looked -> "")
               </Paragraph>)
@@ -953,11 +588,12 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
             (fun _ ->
               if updates () then
                 <System_page.Choice_card
-                  model=m.system
+                  model=(W.system m.work)
                   chosen=(system_chosen ())
                   on_choose=choose_system
                   on_open=on_system />
-              else <System_page.Card model=m.system on_open=on_system />)
+              else <System_page.Card model=(W.system m.work) on_open=on_system
+                />)
           </For>
         </Column>)
     </Show>
@@ -1030,7 +666,7 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
 (* Every package, libraries too, that the search field finds. *)
 let results_page m ~query ~on_open =
   let found =
-    R.create_memo (fun () -> C.search (R.get query) (R.get m.entries))
+    R.create_memo (fun () -> C.search (R.get query) (W.entries m.work))
   in
   let kind k = R.create_memo (fun () -> of_kind k (R.get found)) in
   let apps = kind App and tools = kind Tool and others = kind Other in
@@ -1087,37 +723,34 @@ let version_text (e : C.entry) =
 let package_page m ~opened =
   let entry =
     R.create_memo (fun () ->
-        Option.bind (R.get opened) (fun name -> find name (R.get m.entries)))
+        Option.bind (R.get opened) (fun name -> W.find m.work name))
   in
   let field f = Option.fold ~none:"" ~some:f (R.get entry) in
   let name () = Option.value (R.get opened) ~default:"" in
-  let task () = Names.find_opt (name ()) (R.get m.tasks) in
-  let installed () =
-    Option.fold ~none:false ~some:C.is_installed (R.get entry)
-  in
-  let updatable () =
-    match R.get entry with
-    | Some { status = Updatable _; _ } -> true
-    | Some { status = Installed _ | Available; _ } | None -> false
+  let task () = W.task m.work (name ()) in
+  let can change =
+    Option.fold ~none:false ~some:(Decision.can change) (R.get entry)
   in
   R.create_effect (fun () ->
-      Option.iter (fun (e : C.entry) -> fetch_screenshots m e) (R.get entry));
+      Option.iter
+        (fun (e : C.entry) -> W.fetch_screenshots m.work e)
+        (R.get entry));
   let pictures =
     R.create_memo (fun () ->
-        Option.fold ~none:C.no_pictures ~some:(pictures m) (R.get entry))
+        Option.fold ~none:C.no_pictures ~some:(W.pictures m.work) (R.get entry))
   in
   let icon () : Icon.source =
     Option.fold ~none:(Icon.Type "application/x-vnd.haiku-package")
       ~some:(icon_of m) (R.get entry)
   in
   let summary () = field (fun e -> e.package.summary) in
-  let openable () = Option.fold ~none:false ~some:can_open (R.get entry) in
-
-  let removable () = installed () && Decision.can_uninstall (name ()) in
+  let openable () =
+    Option.fold ~none:false ~some:(W.can_open m.work) (R.get entry)
+  in
   (* One with nothing to do, as Bento's own, leaves no room for it. *)
   let doable () =
-    openable () || removable () || updatable ()
-    || (not (installed ()))
+    openable ()
+    || List.exists can [ Install; Update; Uninstall ]
     || Option.is_some (task ())
   in
   <Scroll border=false>
@@ -1128,7 +761,7 @@ let package_page m ~opened =
                        ~default:Header.background))
       logo=(R.get pictures).logo
       icon=(Some (icon ()))>
-      (field title)
+      (field (title m))
     </Banner>
     <Column margin=Window_spacing spacing=(Ems 1.)>
       (* As every section's head: what it is at the left, and what can be
@@ -1153,31 +786,33 @@ let package_page m ~opened =
                   (fun () ->
                     <Button
                       enabled=(Option.is_none (task ()))
-                      on_click=(fun () -> Option.iter open_app (R.get entry))>
+                      on_click=(fun () ->
+                                 Option.iter (open_app m) (R.get entry))>
                       "Open"
                     </Button>)
                 </Show>
-                <Show when_=(not (installed ()))>
+                <Show when_=(can Install)>
                   (fun () ->
                     <Button
                       enabled=(Option.is_none (task ()))
-                      on_click=(fun () -> request m Install [ name () ])>
+                      on_click=(fun () -> W.request m.work Install [ name () ])>
                       "Install"
                     </Button>)
                 </Show>
-                <Show when_=(updatable ())>
+                <Show when_=(can Update)>
                   (fun () ->
                     <Button
                       enabled=(Option.is_none (task ()))
-                      on_click=(fun () -> request m Update [ name () ])>
+                      on_click=(fun () -> W.request m.work Update [ name () ])>
                       "Update"
                     </Button>)
                 </Show>
-                <Show when_=(removable ())>
+                <Show when_=(can Uninstall)>
                   (fun () ->
                     <Button
                       enabled=(Option.is_none (task ()))
-                      on_click=(fun () -> request m Uninstall [ name () ])>
+                      on_click=(fun () ->
+                                 W.request m.work Uninstall [ name () ])>
                       "Uninstall"
                     </Button>)
                 </Show>
@@ -1186,12 +821,12 @@ let package_page m ~opened =
         </Row>
       </Wrap>
       <Separator />
-      <Show when_=(Names.mem (name ()) (R.get m.failures))>
+      <Show when_=(Option.is_some (W.failure m.work (name ())))>
         (fun () ->
           <Paragraph>
             (Option.fold ~none:""
-               ~some:(fun failure -> failure.why)
-               (Names.find_opt (name ()) (R.get m.failures)))
+               ~some:(fun (failure : W.failure) -> failure.why)
+               (W.failure m.work (name ())))
           </Paragraph>)
       </Show>
       (* The description and the screenshots beside the details, as Games' game
@@ -1239,228 +874,6 @@ let package_page m ~opened =
    page, or air/OS's. Back and Forward go through them as Tracker's do through folders. *)
 type place = Section of section | Results | Package of string | System
 
-(* The repositories a person has had, enabled or not, as Haiku's own
-   Repositories preferences keep them, in its file: a repository disabled in
-   one is there to be enabled in the other. *)
-let known_file () =
-  Result.map
-    (fun settings -> Filename.concat settings "Repositories_settings")
-    (Files.folder Settings)
-
-let known_repositories () =
-  match Result.bind (known_file ()) Haiku.Message.read with
-  | Error (`Storage _) -> []
-  | Ok message ->
-      let strings field =
-        List.filter_map
-          (function
-            | Haiku.Message.String s -> Some s
-            | Int32 _ | Int64 _ | Bool _ | Float _ | Rect _ | Message _ -> None)
-          (Haiku.Message.find field message)
-      in
-      List.of_seq
-        (Seq.zip
-           (List.to_seq (strings "repo_name"))
-           (List.to_seq (strings "repo_url")))
-
-let keep_known_repositories known =
-  let others =
-    match Result.bind (known_file ()) Haiku.Message.read with
-    | Error (`Storage _) -> []
-    | Ok message ->
-        List.filter
-          (fun (field, _) ->
-            not (String.equal field "repo_name" || String.equal field "repo_url"))
-          message
-  in
-  let strings field pick =
-    List.map
-      (fun repository -> (field, Haiku.Message.String (pick repository)))
-      known
-  in
-  Result.map_error Haiku.error_to_string
-    (Result.bind (known_file ()) (fun file ->
-         Haiku.Message.write file
-           (others @ strings "repo_name" fst @ strings "repo_url" snd)))
-
-(* A repository in Bento's terms: one of the system's, with what it
-   offers, or one it had, kept to be enabled again. *)
-let packages_text m (r : C.repository) =
-  if not r.enabled then "Disabled"
-  else
-    let offered =
-      List.find_opt
-        (fun (p : Package_kit.repository) -> String.equal p.base_url r.url)
-        (R.get m.repositories)
-    in
-    match
-      Option.fold ~none:0
-        ~some:(fun (p : Package_kit.repository) -> List.length p.packages)
-        offered
-    with
-    | 1 -> "1 package"
-    | n -> Printf.sprintf "%d packages" n
-
-(* The repositories, which few people change: each as a tile,
-   and one to add. *)
-let repositories_window m ~close =
-  let ( let* ) = Result.bind in
-  let known, set_known = R.create_signal (known_repositories ()) in
-  let listed =
-    R.create_memo (fun () ->
-        C.repositories
-          ~enabled:
-            (List.map
-               (fun (r : Package_kit.repository) -> (r.name, r.base_url))
-               (R.get m.repositories))
-          ~known:(R.get known))
-  in
-  let working () =
-    match R.get m.repository_status with Working _ -> true | Idle -> false
-  in
-  (* A URL to add: one typed, and not a repository's here. *)
-  let usable text =
-    let url = String.trim text in
-    (not (working ()))
-    && (not (String.equal url ""))
-    && not
-         (List.exists
-            (fun (r : C.repository) -> String.equal r.url url)
-            (R.get listed))
-  in
-  let said result = Result.map_error Package_kit.error_to_string result in
-  let keep repositories =
-    Result.map
-      (fun () -> R.set set_known repositories)
-      (keep_known_repositories repositories)
-  in
-  let without url =
-    List.filter (fun (_, u) -> not (String.equal u url)) (R.get known)
-  in
-  (* Let finish when the window closes: half done, a repository could be
-     in the system twice, or not at all. *)
-  let work doing f =
-    repository_work m ~doing ~on_failure:(Dialog.tell ~kind:Stop) (fun () ->
-        Eio.Cancel.protect f)
-  in
-  (* The repository work is being done to: its card says what. *)
-  let acting, set_acting = R.create_signal "" in
-  let adding, set_adding = R.create_signal "" in
-  (* Package Kit says no more than "Invalid Argument" of an address that
-     leads to no repository. *)
-  let added url =
-    Result.map_error
-      (fun (`Package_kit message as e) ->
-        if String.ends_with ~suffix:"Invalid Argument" message then
-          Printf.sprintf
-            "There is no repository at %s. Its address leads to its folder, as \
-             https://pkg.getsente.io/airos/arm64."
-            url
-        else Package_kit.error_to_string e)
-      (m.computer.add_repository url)
-  in
-  let add () =
-    let url = String.trim (R.get adding) in
-    if
-      not
-        (List.exists
-           (fun scheme -> String.starts_with ~prefix:scheme url)
-           [ "https://"; "http://"; "file://" ])
-    then
-      App.fork (fun () ->
-          Dialog.tell ~kind:Stop
-            (Printf.sprintf
-               "“%s” is not a repository's address: one begins with https://, \
-                as https://pkg.getsente.io/airos/arm64."
-               url))
-    else begin
-      R.set set_acting "";
-      work "Adding the repository…" (fun () ->
-          let* (_name : string) = added url in
-          Ok (R.set set_adding ""))
-    end
-  in
-  let use (r : C.repository) enabled =
-    R.set set_acting r.url;
-    if enabled then
-      work
-        ("Enabling " ^ r.name ^ "…")
-        (fun () -> Result.map (fun (_name : string) -> ()) (added r.url))
-    else
-      work
-        ("Disabling " ^ r.name ^ "…")
-        (fun () ->
-          let* () = keep ((r.name, r.url) :: without r.url) in
-          said (m.computer.remove_repository r.name))
-  in
-  let remove (r : C.repository) =
-    let text =
-      Printf.sprintf
-        "Delete the repository %s? What was installed from it stays, but is no \
-         longer updated."
-        r.name
-    in
-    if Dialog.alert ~text ~buttons:[ ("Cancel", false); ("Delete", true) ] ()
-    then begin
-      R.set set_acting r.url;
-      work
-        ("Deleting " ^ r.name ^ "…")
-        (fun () ->
-          let* () =
-            if r.enabled then said (m.computer.remove_repository r.name)
-            else Ok ()
-          in
-          keep (without r.url))
-    end
-  in
-  let tile repository =
-    let r () = (R.get repository : C.repository) in
-    <Tile on_click=ignore>
-      <Row>
-        <Column spacing=No_spacing>
-          <Tile.Name>(r ()).name</Tile.Name>
-          <Tile.Text>(r ()).url</Tile.Text>
-          <Tile.Text>
-            (match R.get m.repository_status with
-            | Working doing when String.equal (R.get acting) (r ()).url -> doing
-            | Working _ | Idle -> packages_text m (r ()))
-          </Tile.Text>
-        </Column>
-        (* Set again as each piece of work ends: one that failed leaves
-           the box as the click made it. *)
-        <Checkbox
-          enabled=(not (working ()))
-          checked=(match R.get m.repository_status with
-                  | Idle | Working _ -> (r ()).enabled)
-          on_toggle=(fun enabled -> use (r ()) enabled)>
-          "Enabled"
-        </Checkbox>
-        <Button enabled=(not (working ())) on_click=(fun () -> remove (r ()))>
-          "Delete"
-        </Button>
-      </Row>
-    </Tile>
-  in
-  <Window
-    title="Repositories"
-    size=(48., 0.)
-    resizable=false
-    shortcuts=[ (Key.Escape, close) ]
-    on_close=close>
-    <For key=(fun (r : C.repository) -> r.url) each=(R.get listed)>tile</For>
-    <Row>
-      <Text_field
-        label="New repository:"
-        text=(R.get adding)
-        enabled=(not (working ()))
-        on_change=(R.set set_adding)
-      />
-      <Button default=true enabled=(usable (R.get adding)) on_click=add>
-        "Add"
-      </Button>
-    </Row>
-  </Window>
-
 let same_place a b =
   match (a, b) with
   | Section a, Section b -> same_section a b
@@ -1469,21 +882,30 @@ let same_place a b =
   | System, System -> true
   | (Section _ | Results | Package _ | System), _ -> false
 
-let make (computer : Computer.t) ~repositories ~entries () =
-  let store, set_store =
-    R.create_signal (computer.packages.store repositories)
-  in
-  let fetched, set_fetched = R.create_signal 0 in
-  let entries, set_entries = R.create_signal entries in
-  let repositories, set_repositories = R.create_signal repositories in
-  let repository_status, set_repository_status = R.create_signal Idle in
-  let look, set_look = R.create_signal Not_yet in
-  let tasks, set_tasks = R.create_signal Names.empty in
-  let failures, set_failures = R.create_signal Names.empty in
+(* What the work asks, in alerts. *)
+let asks : W.asks =
+  {
+    go_on =
+      (fun ~text ~keep ~go ~grave ->
+        let kind : Dialog.kind option = if grave then Some Warning else None in
+        Dialog.alert ?kind ~text ~buttons:[ (keep, false); (go, true) ] ());
+    unsettled = System_page.warn_unsettled;
+    reopen =
+      (fun () ->
+        Dialog.alert
+          ~text:"Bento was updated. Reopen it to use the new version."
+          ~buttons:[ ("Later", false); ("Reopen", true) ]
+          ());
+    repository_failed =
+      (fun e -> Dialog.tell ~kind:Stop (Repositories.error_text e));
+  }
+
+let make (computer : Work.Computer.t) ~repositories ~entries () =
+  let work = W.make computer ~repositories ~entries ~asks in
   let turn, set_turn = R.create_signal 0. in
   let busy =
     R.create_memo ~equals:Bool.equal (fun () ->
-        not (Names.is_empty (R.get tasks)))
+        not (List.is_empty (W.tasks work)))
   in
   let frame = Mtime.Span.(50 * ms) and frames_a_turn = 20. in
   let rec keep_turning () =
@@ -1492,35 +914,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
     keep_turning ()
   in
   R.create_effect (fun () -> if R.get busy then App.fork keep_turning);
-  let one_at_a_time = Eio.Mutex.create () in
-  let m =
-    {
-      computer = computer.packages;
-      entries;
-      set_entries;
-      tasks;
-      set_tasks;
-      failures;
-      set_failures;
-      repositories;
-      set_repositories;
-      store;
-      set_store;
-      fetched;
-      set_fetched;
-      repository_status;
-      set_repository_status;
-      look;
-      set_look;
-      pause = (fun () -> computer.wait Mtime.Span.(1 * s));
-      turn;
-      system =
-        System_page.make computer.system ~one_at_a_time ~wait:(fun () ->
-            computer.wait Mtime.Span.(100 * ms));
-      one_at_a_time;
-      reopen = computer.reopen;
-    }
-  in
+  let m = { work; turn } in
   let libraries = computer.flag "show libraries" ~default:false in
   let skipped = computer.text "skipped updates" ~default:"" in
   let skipped_system = computer.text "skipped system update" ~default:"" in
@@ -1587,7 +981,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
   (* Uninstalled, a package no repository offers has no page. *)
   R.create_effect (fun () ->
       match R.get opened with
-      | Some name when Option.is_none (find name (R.get m.entries)) ->
+      | Some name when Option.is_none (W.find m.work name) ->
           R.untrack (fun () ->
               leave (Package name) ~otherwise:(Section (R.get section)))
       | Some _ | None -> ());
@@ -1596,7 +990,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
       match R.get place with
       | Section (Category _ as s) -> (
           match
-            shown_in s ~libraries:(R.get (fst libraries)) (R.get m.entries)
+            shown_in s ~libraries:(R.get (fst libraries)) (W.entries m.work)
           with
           | [] ->
               R.untrack (fun () -> leave (Section s) ~otherwise:(Section All))
@@ -1655,42 +1049,37 @@ let make (computer : Computer.t) ~repositories ~entries () =
   in
   let results = results_page m ~query ~on_open:show_package in
   let package = package_page m ~opened in
-  let system_page = System_page.page m.system in
+  let system_page = System_page.page (W.system m.work) in
   let repositories_shown, set_repositories_shown = R.create_signal false in
   (* The Package menu acts on the package whose page is open, as its page's
      buttons do, and updates everything that can be. *)
   let shown =
     R.create_memo (fun () ->
-        Option.bind (R.get opened) (fun name -> find name (R.get entries)))
+        Option.bind (R.get opened) (fun name -> W.find m.work name))
   in
-  let idle name = not (Names.mem name (R.get tasks)) in
-  let can (change : Package_kit.change) =
-    match R.get shown with
-    | None -> false
-    | Some e -> (
-        idle e.package.name
-        &&
-        match (change, e.status) with
-        | Install, Available | Update, Updatable _ -> true
-        | Uninstall, (Installed _ | Updatable _) ->
-            Decision.can_uninstall e.package.name
-        | (Install | Uninstall | Update), _ -> false)
+  let idle name = not (Option.is_some (W.task m.work name)) in
+  let can change =
+    Option.fold ~none:false
+      ~some:(fun (e : C.entry) -> idle e.package.name && Decision.can change e)
+      (R.get shown)
   in
   let act change () =
     Option.iter
-      (fun (e : C.entry) -> request m change [ e.package.name ])
+      (fun (e : C.entry) -> W.request m.work change [ e.package.name ])
       (R.get shown)
   in
   let updates () =
-    List.map (fun (e : C.entry) -> e.package.name) (updatable (R.get entries))
+    List.map
+      (fun (e : C.entry) -> e.package.name)
+      (updatable (W.entries m.work))
   in
   let package_menu =
     <Menu title="Package">
       <Menu.Item
         enabled=(match R.get shown with
-                | Some e -> can_open e && idle e.package.name
+                | Some e -> W.can_open m.work e && idle e.package.name
                 | None -> false)
-        on_click=(fun () -> Option.iter open_app (R.get shown))>
+        on_click=(fun () -> Option.iter (open_app m) (R.get shown))>
         "Open"
       </Menu.Item>
       <Menu.Separator />
@@ -1705,7 +1094,7 @@ let make (computer : Computer.t) ~repositories ~entries () =
       <Menu.Item
         enabled=((not (List.is_empty (updates ())))
                 && List.for_all idle (updates ()))
-        on_click=(fun () -> request m Update (updates ()))>
+        on_click=(fun () -> W.request m.work Update (updates ()))>
         "Update all"
       </Menu.Item>
     </Menu>
@@ -1750,9 +1139,9 @@ let make (computer : Computer.t) ~repositories ~entries () =
     </Row>
   </Window>;
   Window.while_ repositories_shown (fun () ->
-      repositories_window m ~close:(fun () ->
+      Repositories.make m.work ~close:(fun () ->
           R.set set_repositories_shown false));
-  look_for_updates m;
+  W.look_for_updates m.work;
   (* What is typed first is a search: the field takes the keyboard once it
      is in the window. *)
   View.focus search

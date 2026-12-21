@@ -15,6 +15,11 @@ val can_uninstall : string -> bool
     the computer does not start, nor Bento, which brings the rest back. What
     these need in turn is Package Kit's to find. *)
 
+val can : Package_kit.change -> Catalogue.entry -> bool
+(** Whether an entry offers the change: what is not installed can be, what a
+    repository has newer can be updated, and what is installed can go if it
+    {!can_uninstall}. *)
+
 val removed : Package_kit.plan -> string list
 (** What a plan takes away for good: not what it replaces with another version.
 *)

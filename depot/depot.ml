@@ -163,6 +163,24 @@ let matched folder server (repositories : Package_kit.repository list) =
               pairs ))
         (List.sort_uniq String.compare (List.map fst pairs))
 
+(* On a system thread: Haiku's server has thousands, and the window would stand
+   still for them. *)
+let unpack_icons archive ~into =
+  Eio_unix.run_in_systhread @@ fun () ->
+  let* data = read_file archive in
+  let* tar = gunzip data in
+  make_folder into;
+  match
+    List.iter
+      (fun (path, data) ->
+        match String.split_on_char '/' path with
+        | [ "hicn"; name; "icon.hvif" ] -> write_file (into / name) data
+        | _ -> ())
+      (untar tar)
+  with
+  | () -> Ok ()
+  | exception Sys_error why -> Error why
+
 let update ~fetch ~folder repositories =
   List.filter_map
     (fun server ->
@@ -193,19 +211,9 @@ let update ~fetch ~folder repositories =
         else
           let archive = folder / host server / "icons.tar.gz" in
           let* () = fetched (server ^ "/__pkgicon/all.tar.gz") archive in
-          let* data = read_file archive in
-          let* tar = gunzip data in
-          let icons = icons_folder folder server in
-          make_folder icons;
           (* Where a page's are put as it opens. *)
           make_folder (screenshots_folder folder server);
-          List.iter
-            (fun (path, data) ->
-              match String.split_on_char '/' path with
-              | [ "hicn"; name; "icon.hvif" ] -> write_file (icons / name) data
-              | _ -> ())
-            (untar tar);
-          Ok ()
+          unpack_icons archive ~into:(icons_folder folder server)
       in
       match result with
       | Ok () -> None

@@ -1,0 +1,147 @@
+(* The window of the repositories, which few people change, and how the work on
+   them is put in words. *)
+
+open Guitype
+module Haiku = Guitype_haiku
+module Package_kit = Haiku.Package_kit
+module R = Reactive
+module C = Catalogue
+module W = Work.Packages
+
+let working_text : W.repository_work -> string = function
+  | Idle -> ""
+  | Looking -> "Looking for updates…"
+  | Adding -> "Adding the repository…"
+  | Enabling r -> Printf.sprintf "Enabling %s…" r.name
+  | Disabling r -> Printf.sprintf "Disabling %s…" r.name
+  | Deleting r -> Printf.sprintf "Deleting %s…" r.name
+
+let is_working m =
+  match W.repository_work m with
+  | Idle -> false
+  | Looking | Adding | Enabling _ | Disabling _ | Deleting _ -> true
+
+let error_text : W.repository_error -> string = function
+  | `Package_kit _ as e -> Package_kit.error_to_string e
+  | `Storage _ as e -> Haiku.error_to_string e
+  | `No_repository url ->
+      Printf.sprintf
+        "There is no repository at %s. Its address leads to its folder, as \
+         https://pkg.getsente.io/airos/arm64."
+        url
+  | `No_address typed ->
+      Printf.sprintf
+        "“%s” is not a repository's address: one begins with https://, as \
+         https://pkg.getsente.io/airos/arm64."
+        typed
+
+(* A repository in Bento's terms: one of the system's, with what it
+   offers, or one it had, kept to be enabled again. *)
+let packages_text m (r : C.repository) =
+  if not r.enabled then "Disabled"
+  else
+    let offered =
+      List.find_opt
+        (fun (p : Package_kit.repository) -> String.equal p.base_url r.url)
+        (W.offered m)
+    in
+    match
+      Option.fold ~none:0
+        ~some:(fun (p : Package_kit.repository) -> List.length p.packages)
+        offered
+    with
+    | 1 -> "1 package"
+    | n -> Printf.sprintf "%d packages" n
+
+(* Each as a tile, and one to add. *)
+let make m ~close =
+  W.read_repositories m;
+  let listed = R.create_memo (fun () -> W.repositories m) in
+  let working () = is_working m in
+  (* A URL to add: one typed, and not a repository's here. *)
+  let usable text =
+    let url = String.trim text in
+    (not (working ()))
+    && (not (String.equal url ""))
+    && not
+         (List.exists
+            (fun (r : C.repository) -> String.equal r.url url)
+            (R.get listed))
+  in
+  let adding, set_adding = R.create_signal "" in
+  let add () =
+    W.add_repository m
+      (String.trim (R.get adding))
+      ~on_added:(fun () -> R.set set_adding "")
+  in
+  let remove (r : C.repository) =
+    let text =
+      Printf.sprintf
+        "Delete the repository %s? What was installed from it stays, but is no \
+         longer updated."
+        r.name
+    in
+    if Dialog.alert ~text ~buttons:[ ("Cancel", false); ("Delete", true) ] ()
+    then W.delete m r
+  in
+  let tile repository =
+    let r () = (R.get repository : C.repository) in
+    <Tile on_click=ignore>
+      <Row>
+        <Column spacing=No_spacing>
+          <Tile.Name>(r ()).name</Tile.Name>
+          <Tile.Text>(r ()).url</Tile.Text>
+          <Tile.Text>
+            (match W.repository_work m with
+            | (Enabling on | Disabling on | Deleting on) as work
+              when String.equal on.url (r ()).url ->
+                working_text work
+            | Idle | Looking | Adding | Enabling _ | Disabling _ | Deleting _ ->
+                packages_text m (r ()))
+          </Tile.Text>
+        </Column>
+        (* Set again as each piece of work ends: one that failed leaves
+           the box as the click made it. *)
+        <Checkbox
+          enabled=(not (working ()))
+          checked=(ignore (W.repository_work m : W.repository_work);
+                   (r ()).enabled)
+          on_toggle=(fun enabled ->
+                      (if enabled then W.enable else W.disable) m (r ()))>
+          "Enabled"
+        </Checkbox>
+        <Button enabled=(not (working ())) on_click=(fun () -> remove (r ()))>
+          "Delete"
+        </Button>
+      </Row>
+    </Tile>
+  in
+  <Window
+    title="Repositories"
+    size=(48., 0.)
+    resizable=false
+    shortcuts=[ (Key.Escape, close) ]
+    on_close=close>
+    <Show when_=(Option.is_some (W.unread_repositories m))>
+      (fun () ->
+        <Paragraph>
+          (Option.fold ~none:""
+             ~some:(fun e ->
+               "The repositories that were disabled cannot be shown. "
+               ^ Haiku.error_to_string e)
+             (W.unread_repositories m))
+        </Paragraph>)
+    </Show>
+    <For key=(fun (r : C.repository) -> r.url) each=(R.get listed)>tile</For>
+    <Row>
+      <Text_field
+        label="New repository:"
+        text=(R.get adding)
+        enabled=(not (working ()))
+        on_change=(R.set set_adding)
+      />
+      <Button default=true enabled=(usable (R.get adding)) on_click=add>
+        "Add"
+      </Button>
+    </Row>
+  </Window>

@@ -102,6 +102,31 @@ let never =
       | Refuse _ -> true
       | Go | Ask _ -> not goes)
 
+let offered () =
+  let can name status =
+    let entry : Catalogue.entry =
+      {
+        package = { (Fake_computer.package "a") with name };
+        source = Local;
+        status;
+        kind = Tool;
+        listed_as = None;
+        categories = [];
+      }
+    in
+    List.map
+      (fun change -> D.can change entry)
+      [ Package_kit.Install; Update; Uninstall ]
+  in
+  let check = Alcotest.(check (list bool)) in
+  check "not installed" [ true; false; false ] (can "a" Available);
+  check "installed" [ false; false; true ]
+    (can "a" (Installed { version = "1-1" }));
+  check "with a newer one" [ false; true; true ]
+    (can "a" (Updatable { installed = "1-1" }));
+  check "Bento, never uninstalled" [ false; true; false ]
+    (can "bento" (Updatable { installed = "1-1" }))
+
 let () =
   Alcotest.run "decision"
     [
@@ -113,4 +138,5 @@ let () =
           Alcotest.test_case "to uninstall" `Quick uninstalls;
           QCheck_alcotest.to_alcotest never;
         ] );
+      ("an entry", [ Alcotest.test_case "what it offers" `Quick offered ]);
     ]

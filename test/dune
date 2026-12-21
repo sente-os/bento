@@ -14,6 +14,7 @@
  (deps
   (glob_files samples/*))
  (libraries
+  fake_computer
   catalogue
   guitype.haiku
   system_update
@@ -21,22 +22,50 @@
   saved
   depot
   zipc
+  eio
+  eio_main
   alcotest
   qcheck-core
   qcheck-alcotest))
 
-; The window, on a screen that is text.
+; What Bento does, and its window, on a screen that is text.
+
+(library
+ (name fake_computer)
+ (modules fake_computer)
+ (libraries guitype guitype.haiku catalogue depot saved system_update work))
+
+(test
+ (name test_skipped)
+ (modules test_skipped)
+ (libraries fake_computer catalogue work alcotest))
+
+(test
+ (name test_packages)
+ (modules test_packages)
+ (libraries
+  fake_computer
+  guitype
+  guitype.haiku
+  catalogue
+  work
+  alcotest
+  eio
+  eio_main
+  mtime))
 
 (test
  (name test_screens)
  (modules test_screens)
  (libraries
+  fake_computer
   guitype
   catalogue
   depot
   guitype.haiku
   saved
   bento_screens
+  work
   system_update
   alcotest
   eio
@@ -51,3 +80,8 @@
  (libraries views guitype eio eio_main alcotest)
  (preprocess
   (pps ppx_guitype)))
+
+(test
+ (name test_known_repositories)
+ (modules test_known_repositories)
+ (libraries work alcotest))

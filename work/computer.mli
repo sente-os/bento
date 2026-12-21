@@ -25,6 +25,16 @@ type packages = {
   fetch_store : P.repository list -> string list;
       (** {!Depot.update}: fetches it anew, and is what went wrong. *)
   fetch : Depot.fetch;
+  known_repositories :
+    unit -> ((string * string) list, Known_repositories.error) result;
+      (** {!Known_repositories.read}. *)
+  keep_repositories :
+    (string * string) list -> (unit, Known_repositories.error) result;
+      (** {!Known_repositories.write}. *)
+  apps : unit -> string list;
+      (** The files of the apps folder, each a program. *)
+  start : string -> (unit, Guitype.Program.error) result;
+      (** Launches a program, by its path. *)
 }
 
 type system = {
@@ -61,6 +71,8 @@ type t = {
   wait : Mtime.Span.t -> unit;
   reopen : unit -> unit;  (** Ends Bento and opens the one installed now. *)
 }
+
+val apps_folder : string
 
 val this :
   mono_clock:_ Eio.Time.Mono.t ->
