@@ -97,7 +97,16 @@ type category = { code : string } [@@deriving wiretype]
 type screenshot = { code : string; ordering : int [@default 0] }
 [@@deriving wiretype]
 
-type version = { title : string option } [@@deriving wiretype]
+type version = {
+  title : string option; [@default None]
+  major : string option; [@default None]
+  minor : string option; [@default None]
+  micro : string option; [@default None]
+  pre_release : string option; [@default None]
+  revision : int option; [@default None]
+  payload_length : int option; [@default None]
+}
+[@@deriving wiretype] [@@rename_all camel]
 
 type item = {
   name : string;
@@ -220,7 +229,11 @@ let update ~fetch ~folder repositories =
       | Error why -> Some (Printf.sprintf "%s: %s" server why))
     servers
 
-type package = { listing : Catalogue.listing; screenshots : string list }
+type package = {
+  listing : Catalogue.listing;
+  screenshots : string list;
+  sizes : (string * int) list;  (** Of the package's file, by its version. *)
+}
 
 type known = {
   server : string;
@@ -247,12 +260,19 @@ let category_of_code = function
   | "video" -> Some Catalogue.Video
   | _ -> None
 
+(* As Package Kit writes it: ["1.0.0~beta1-2"]. *)
+let version_text v =
+  String.concat "." (List.filter_map Fun.id [ v.major; v.minor; v.micro ])
+  ^ Option.fold ~none:"" ~some:(( ^ ) "~") v.pre_release
+  ^ Option.fold ~none:"" ~some:(Printf.sprintf "-%d") v.revision
+
 let package_of { is_desktop; pkg_categories; pkg_screenshots; pkg_versions; _ }
     =
   {
     listing =
       {
-        title = List.find_map (fun { title } -> title) pkg_versions;
+        title =
+          List.find_map (fun ({ title; _ } : version) -> title) pkg_versions;
         desktop = is_desktop;
         categories =
           List.filter_map
@@ -265,6 +285,11 @@ let package_of { is_desktop; pkg_categories; pkg_screenshots; pkg_versions; _ }
         (List.sort
            (fun a b -> Int.compare a.ordering b.ordering)
            pkg_screenshots);
+    sizes =
+      List.filter_map
+        (fun v ->
+          Option.map (fun size -> (version_text v, size)) v.payload_length)
+        pkg_versions;
   }
 
 (* Each file read, by its path, with when it was changed. *)
@@ -313,6 +338,10 @@ let listing t ?repository name =
   match find ?repository t name with
   | Some (_, p) -> p.listing
   | None -> Catalogue.unlisted
+
+let size t ?repository ~version name =
+  Option.bind (find ?repository t name) (fun (_, p) ->
+      List.assoc_opt version p.sizes)
 
 let shot_file k code = screenshots_folder k.folder k.server / (code ^ ".png")
 

@@ -1,5 +1,23 @@
 # Changes
 
+## 0.3.3 (2026-12-21)
+
+A package's page shows its size, and keeps to one line what can be done with it.
+
+### New
+
+- A package's page shows its size: what it is to download, or what its file
+  takes once installed.
+- The details of an installed app of Sente's have a link to donate on Ko-fi,
+  which opens Sente's page there in the browser.
+
+### Fixed
+
+- What a package is and what can be done with it stay on one line, however
+  narrow the window and however many buttons there are.
+- A package's page no longer shows its website, which was text that opened
+  nothing.
+
 ## 0.3.2 (2026-12-21)
 
 Updates and changes go ahead while a server does not answer.

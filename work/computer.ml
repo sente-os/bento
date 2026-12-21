@@ -10,6 +10,7 @@ type packages = {
     on_progress:(P.progress -> unit) ->
     (unit, [ P.error | `Declined ]) result;
   save : string list -> (unit, Saved.error) result;
+  file_size : Catalogue.source -> P.package -> int option;
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
   remove_repository : string -> (unit, P.error) result;
@@ -53,6 +54,7 @@ type t = {
     default:string ->
     string Guitype.Reactive.accessor
     * (string -> (unit, Guitype.Setting.error) result);
+  open_url : string -> (unit, Guitype.Program.error) result;
   wait : Mtime.Span.t -> unit;
   reopen : unit -> unit;
 }
@@ -95,6 +97,24 @@ let save names =
   Eio_unix.run_in_systhread (fun () ->
       Saved.save ~folder:copies ~installed:installed_files names)
 
+(* A file is named for its package, its version and its architecture. *)
+let file_size (source : Catalogue.source) (p : P.package) =
+  let prefix = Printf.sprintf "%s-%s-" p.name p.version in
+  List.find_map
+    (fun folder ->
+      match Sys.readdir folder with
+      | exception Sys_error _ -> None
+      | files ->
+          Option.bind
+            (Array.find_opt (String.starts_with ~prefix) files)
+            (fun file ->
+              match Unix.stat (Filename.concat folder file) with
+              | { st_size; _ } -> Some st_size
+              | exception Unix.Unix_error _ -> None))
+    (match source with
+    | Saved -> [ copies ]
+    | Repository _ | Local -> [ installed_files; "/boot/home/config/packages" ])
+
 let apps () =
   match Sys.readdir apps_folder with
   | files -> Array.to_list files
@@ -113,6 +133,7 @@ let this ~mono_clock ~web ~depot ~reopen =
         load = load ~depot;
         change;
         save;
+        file_size;
         refresh = P.refresh;
         add_repository = P.add_repository;
         remove_repository = P.remove_repository;
@@ -147,5 +168,6 @@ let this ~mono_clock ~web ~depot ~reopen =
     flag = Guitype.Setting.flag;
     text = Guitype.Setting.text;
     wait = Eio.Time.Mono.sleep_span mono_clock;
+    open_url = (fun url -> Guitype.Program.open_url url);
     reopen;
   }

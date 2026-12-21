@@ -60,6 +60,10 @@ package/        its package's build, icons and launch jobs;
   with no window.
 - In `work/`, nothing that waits for a server holds the turn changes take, but
   the change that needs its answer.
+- Donations are asked for in one place, a link in the details of an installed
+  package of Sente's, never by a prompt. It opens an address written in
+  `work/packages.ml`, in the browser: Bento takes no payment, and no package or
+  server says where money goes.
 - What people should not need is kept off the window, in its menus.
 - The program follows Haiku's Human Interface Guidelines, through guitype's
   components.

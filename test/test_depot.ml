@@ -104,7 +104,8 @@ let serve at =
     (gzip
        {|{"info":{},"items":[
           {"name":"ditty","isDesktop":true,"pkgCategories":[{"code":"audio"}],
-           "pkgVersions":[{"title":null},{"title":"Ditty"}],
+           "pkgVersions":[{"title":null},{"title":"Ditty","major":"1","minor":"0",
+             "micro":"2","preRelease":"beta1","revision":3,"payloadLength":1500}],
            "pkgScreenshots":[{"code":"ditty-2","ordering":2},{"code":"ditty-1","ordering":1}]},
           {"name":"fontpack","pkgCategories":[{"code":"fonts"}],"pkgScreenshots":[]},
           {"name":"odd","pkgCategories":"none"}, 3]}|});
@@ -154,6 +155,12 @@ let a_package_categories_and_pictures () =
      (listing.title, listing.desktop));
   Alcotest.(check bool)
     "one not said to be" false (Depot.listing t "fontpack").desktop;
+  Alcotest.(check (option int))
+    "the size of its file" (Some 1500)
+    (Depot.size t ~version:"1.0.2~beta1-3" "ditty");
+  Alcotest.(check (option int))
+    "not of another version" None
+    (Depot.size t ~version:"1.0.2-3" "ditty");
   let pictures = Depot.pictures t "ditty" in
   Alcotest.(check bool) "its icon" true (Option.is_some pictures.icon);
   Alcotest.(check names) "no screenshot yet" [] pictures.screenshots;

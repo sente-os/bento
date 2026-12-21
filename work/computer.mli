@@ -16,6 +16,9 @@ type packages = {
       *)
   save : string list -> (unit, Saved.error) result;
       (** Keeps a copy of installed packages. *)
+  file_size : Catalogue.source -> P.package -> int option;
+      (** The bytes of the package's file: of the copy {!save} kept, of one
+          {!Saved}; else of the one installed, at this version. *)
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
   remove_repository : string -> (unit, P.error) result;
@@ -68,6 +71,8 @@ type t = {
     default:string ->
     string Guitype.Reactive.accessor
     * (string -> (unit, Guitype.Setting.error) result);
+  open_url : string -> (unit, Guitype.Program.error) result;
+      (** Opens it in the browser the person prefers. *)
   wait : Mtime.Span.t -> unit;
   reopen : unit -> unit;  (** Ends Bento and opens the one installed now. *)
 }
