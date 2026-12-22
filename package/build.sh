@@ -4,9 +4,8 @@ SUMMARY="A software centre"
 DESCRIPTION="Find, install and manage software from your repositories. \
 Browse apps and tools, see their details and screenshots, and choose which \
 updates to install."
-CATEGORIES="systemandutilities"
 LICENSE="MIT" COPYRIGHT="2026 Sente"
-HOMEPAGE="https://getsente.io"
+HOMEPAGE="https://github.com/sente-os/bento https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
 
 # Run from sente-os/packages, which has lib.sh: this folder is its
