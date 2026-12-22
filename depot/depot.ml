@@ -357,6 +357,16 @@ let pictures t ?repository name =
           List.filter Sys.file_exists (List.map (shot_file k) p.screenshots);
       }
 
+let screenshots t ?repository name =
+  match find ?repository t name with
+  | None -> []
+  | Some (k, p) ->
+      List.map
+        (fun code ->
+          let file = shot_file k code in
+          if Sys.file_exists file then Some file else None)
+        p.screenshots
+
 let missing t ?repository name =
   match find ?repository t name with
   | None -> []

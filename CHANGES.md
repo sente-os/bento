@@ -1,6 +1,13 @@
 # Changes
 
-## Unreleased
+## 0.3.4 (2026-12-22)
+
+A package's screenshots fill its page, and none moves as they load.
+
+### Changed
+
+- The package names its repository on GitHub as its homepage first, which
+  HaikuDepot links to, and getsente.io second.
 
 ### Fixed
 

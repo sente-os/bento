@@ -44,6 +44,10 @@ val pictures : t -> ?repository:string -> string -> Catalogue.pictures
 (** The icon and the screenshots of the package, found as {!listing} finds it,
     that are here already. *)
 
+val screenshots : t -> ?repository:string -> string -> string option list
+(** Every screenshot of the package, found as {!listing} finds it, in order:
+    none in the place of one still to fetch. *)
+
 val missing : t -> ?repository:string -> string -> (string * string) list
 (** The screenshots of the package, found as {!listing} finds it, still to
     fetch, each its URL and the file {!pictures} looks for it in. *)

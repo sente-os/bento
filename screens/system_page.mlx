@@ -336,7 +336,7 @@ let page m =
         (fun () ->
           <Paragraph>(Option.value (W.problem m) ~default:"")</Paragraph>)
       </Show>
-      <Wrap spacing=(Ems 2.5)>
+      <Wrap spacing=(Ems 2.)>
         <Column>
           (* One paragraph of the parts there are, as an empty one would
              still take a line. *)

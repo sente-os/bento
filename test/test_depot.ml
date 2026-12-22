@@ -172,13 +172,16 @@ let a_package_categories_and_pictures () =
       "https://pkg.getsente.io/__pkgscreenshot/ditty-2.png";
     ]
     (List.map fst missing);
-  at "/__pkgscreenshot/ditty-1.png" "png";
+  at "/__pkgscreenshot/ditty-2.png" "png";
   List.iter
     (fun (url, file) -> ignore (fetch ~url file : (unit, string) result))
     missing;
   Alcotest.(check int)
     "the one fetched" 1
-    (List.length (Depot.pictures t "ditty").screenshots)
+    (List.length (Depot.pictures t "ditty").screenshots);
+  Alcotest.(check (list bool))
+    "in its place, after the one still to fetch" [ false; true ]
+    (List.map Option.is_some (Depot.screenshots t "ditty"))
 
 let each_repository_its_own () =
   let at, fetch = servers () in
