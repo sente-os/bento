@@ -169,15 +169,13 @@ let pictures t (e : C.entry) =
   | None ->
       Depot.pictures (get t.store) ?repository:(repository_of e) e.package.name
 
-let missing t (e : C.entry) =
-  match carried t e with
-  | Some _ -> []
-  | None ->
-      Depot.missing (get t.store) ?repository:(repository_of e) e.package.name
-
-let awaited t e =
+let screenshots t (e : C.entry) =
   ignore (get t.screenshots : int);
-  List.length (missing t e)
+  match carried t e with
+  | Some found -> List.map Option.some found.screenshots
+  | None ->
+      Depot.screenshots (get t.store) ?repository:(repository_of e)
+        e.package.name
 
 let size t (e : C.entry) =
   match (e.source, e.status) with
@@ -198,7 +196,14 @@ let size t (e : C.entry) =
 let warn_of_store why = Logs.warn (fun f -> f "store data: %s" why)
 
 let fetch_screenshots t (e : C.entry) =
-  match R.untrack (fun () -> missing t e) with
+  match
+    R.untrack (fun () ->
+        match carried t e with
+        | Some _ -> []
+        | None ->
+            Depot.missing (get t.store) ?repository:(repository_of e)
+              e.package.name)
+  with
   | [] -> ()
   | missing ->
       App.fork (fun () ->

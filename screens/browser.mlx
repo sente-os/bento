@@ -13,7 +13,6 @@ open Guitype
 module Package_kit = Guitype_haiku.Package_kit
 module R = Reactive
 module Banner = Views.Banner
-module Gallery = Views.Gallery
 module Icon_button = Views.Icon_button
 module Link = Views.Link
 module C = Catalogue
@@ -837,12 +836,12 @@ let package_page m ~opened =
       </Show>
       (* The description and the screenshots beside the details, as Games' game
          page, and above them in a narrow window. *)
-      <Wrap spacing=(Ems 2.5)>
+      <Wrap spacing=(Ems 2.)>
         <Column>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
           <Gallery
-            files=(R.get pictures).screenshots
-            awaited=(Option.fold ~none:0 ~some:(W.awaited m.work) (R.get entry))
+            files=(Option.fold ~none:[] ~some:(W.screenshots m.work)
+                     (R.get entry))
           />
           <Glue />
         </Column>
