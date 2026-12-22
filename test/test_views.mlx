@@ -135,6 +135,41 @@ let a_gallery_opens_on_release =
   release t;
   is "let go elsewhere" []
 
+let a_gallery_fills_its_width =
+  with_gallery @@ fun t ~is ~show:_ ->
+  Headless.press_at t ~x:0.98 ~y:0.1;
+  release t;
+  is "pressed at its right edge" [ "1 of 3" ]
+
+(* Each frame as left, top, right and bottom. *)
+let lines_fill () =
+  let filled what ~width shapes expected =
+    Alcotest.(check (list (list (float 0.))))
+      what expected
+      (List.map
+         (fun (_, ({ left; top; right; bottom } : Drawing.rect)) ->
+           [ left; top; right; bottom ])
+         (Views.Lines.fill ~width ~height:100. ~gap:10. ~shape:Fun.id shapes))
+  in
+  filled "none" ~width:300. [] [];
+  filled "one, in room for one" ~width:300. [ 2. ] [ [ 0.; 0.; 300.; 150. ] ];
+  filled "one, in room for many, twice as large at most" ~width:900. [ 2. ]
+    [ [ 0.; 0.; 400.; 200. ] ];
+  filled "one too wide" ~width:100. [ 2. ] [ [ 0.; 0.; 100.; 50. ] ];
+  filled "two, as large as they are" ~width:410. [ 2.; 2. ]
+    [ [ 0.; 0.; 200.; 100. ]; [ 210.; 0.; 410.; 100. ] ];
+  filled "the last line in the columns above it" ~width:640. [ 2.; 2.; 2.; 2. ]
+    [
+      [ 0.; 0.; 207.; 103. ];
+      [ 217.; 0.; 423.; 103. ];
+      [ 433.; 0.; 640.; 103. ];
+      [ 0.; 113.; 207.; 216. ];
+    ];
+  filled "of several shapes, a line of one height" ~width:460. [ 2.; 1.; 2. ]
+    [
+      [ 0.; 0.; 300.; 150. ]; [ 310.; 0.; 460.; 150. ]; [ 0.; 160.; 300.; 310. ];
+    ]
+
 let a_banner_follows () =
   let n, set = R.create_signal 1 in
   let app () =
@@ -160,6 +195,9 @@ let () =
             an_icon_button_shows_its_progress;
           Alcotest.test_case "a gallery opens on release" `Quick
             a_gallery_opens_on_release;
+          Alcotest.test_case "a gallery fills its width" `Quick
+            a_gallery_fills_its_width;
+          Alcotest.test_case "lines fill" `Quick lines_fill;
           Alcotest.test_case "a gallery turns" `Quick a_gallery_turns;
           Alcotest.test_case "a gallery closes" `Quick a_gallery_closes;
           Alcotest.test_case "one screenshot has no others" `Quick

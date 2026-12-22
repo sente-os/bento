@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+### Fixed
+
+- Screenshots on a package's page grow and shrink with the window and fill the
+  width they are given, where they kept one size and left a gap beside them.
+
 ## 0.3.3 (2026-12-21)
 
 A package's page shows its size, and keeps to one line what can be done with it.

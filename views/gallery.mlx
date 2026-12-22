@@ -12,29 +12,25 @@ module Frame = Guitype.Frame
 module Show = Guitype.Show
 module Icon_button = Guitype.Icon_button
 
+(* The shapes are taken from pictures of one height, whatever they are shown at:
+   a picture's width is in whole pixels, so its shape differs a little from one
+   height to another, and lines that followed it could change with each read. *)
 let frames files ({ width; em; read; _ } : Drawing.size) =
   let height = Float.round (em *. 9.) and gap = Float.round (em *. 0.5) in
-  let place (left, top) (file, (picture : Drawing.picture)) =
-    let wide = Float.round (picture.width *. height /. picture.height) in
-    let left, top =
-      if left > 0. && left +. wide > width then (0., top +. height +. gap)
-      else (left, top)
-    in
-    let frame : Drawing.rect =
-      { left; top; right = left +. wide; bottom = top +. height }
-    in
-    ((left +. wide +. gap, top), (file, picture, frame))
+  let pictures =
+    List.filter_map
+      (fun file ->
+        Option.map
+          (fun picture -> (file, picture))
+          (read ~height:(height *. 2.) file))
+      files
   in
-  (* Twice as high as its frame, which is in points: a screen at 200% has two
-     pixels to each. *)
-  List.filter_map
-    (fun file ->
-      Option.map
-        (fun picture -> (file, picture))
-        (read ~height:(height *. 2.) file))
-    files
-  |> List.fold_left_map place (0., 0.)
-  |> snd
+  let shape (_, (picture : Drawing.picture)) =
+    picture.width /. picture.height
+  in
+  List.map
+    (fun ((file, picture), frame) -> (file, picture, frame))
+    (Lines.fill ~width ~height ~gap ~shape pictures)
 
 let bottom frames =
   List.fold_left
@@ -171,13 +167,18 @@ let make ~files () =
   (* Opened as the button is let go: Haiku activates no window while one is
      held, and Escape would be the page's, which goes back on it. *)
   let pressed = ref None and over = ref None in
-  let draw size =
+  let draw (size : Drawing.size) =
     let frames = frames (R.get files) size in
     let width, height = room frames in
     List.concat_map
-      (fun (file, picture, frame) ->
+      (fun (file, picture, (frame : Drawing.rect)) ->
+        (* Twice as high as its frame, which is in points: a screen at 200% has
+           two pixels to each. *)
+        let sharp =
+          size.read ~height:((frame.bottom -. frame.top) *. 2.) file
+        in
         [
-          Drawing.picture picture frame;
+          Drawing.picture (Option.value sharp ~default:picture) frame;
           Drawing.area frame { file; width; height };
         ])
       frames
