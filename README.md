@@ -12,7 +12,7 @@ browse, and each update is yours to take or to leave.
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 ![For Haiku](https://img.shields.io/badge/for-Haiku-f2cb5c)
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-1.png" width="820" alt="Bento, showing the apps there are by category"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-1.png" width="820" alt="Bento, showing every app there is, by category"></p>
 
 ## Features
 
@@ -22,7 +22,7 @@ browse, and each update is yours to take or to leave.
 - **air/OS itself**: the system's own updates, and a way back to an earlier one.
 - **A page for each app**: what it is, its version, its licence and its screenshots.
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-2.png" width="820" alt="Ditty's page in Bento, with a button to install it"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-2.png" width="820" alt="Bento's updates, each yours to take or to leave"></p>
 
 ## Install
 
