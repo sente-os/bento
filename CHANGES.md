@@ -6,6 +6,7 @@
 
 - Screenshots on a package's page grow and shrink with the window and fill the
   width they are given, where they kept one size and left a gap beside them.
+  Each appears in its place, and moves none of the others.
 
 ## 0.3.3 (2026-12-21)
 

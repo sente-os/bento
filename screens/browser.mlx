@@ -840,7 +840,10 @@ let package_page m ~opened =
       <Wrap spacing=(Ems 2.5)>
         <Column>
           <Paragraph>(field (fun e -> e.package.description))</Paragraph>
-          <Gallery files=(R.get pictures).screenshots />
+          <Gallery
+            files=(R.get pictures).screenshots
+            awaited=(Option.fold ~none:0 ~some:(W.awaited m.work) (R.get entry))
+          />
           <Glue />
         </Column>
         <Details>

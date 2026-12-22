@@ -150,17 +150,34 @@ let folder_of t name =
        (offered t))
     (fun r -> Package_kit.local_folder r.base_url)
 
+(* Those its repository carries, which are shown before a store's. *)
+let carried t (e : C.entry) =
+  match
+    Option.map
+      (fun folder -> C.pictures ~folder e.package.name)
+      (Option.bind (repository_of e) (folder_of t))
+  with
+  | None
+  | Some { icon = None; background = None; logo = None; screenshots = [] } ->
+      None
+  | Some _ as found -> found
+
 let pictures t (e : C.entry) =
   ignore (get t.screenshots : int);
-  let carried =
-    Option.fold ~none:C.no_pictures
-      ~some:(fun folder -> C.pictures ~folder e.package.name)
-      (Option.bind (repository_of e) (folder_of t))
-  in
-  match carried with
-  | { icon = None; background = None; logo = None; screenshots = [] } ->
+  match carried t e with
+  | Some found -> found
+  | None ->
       Depot.pictures (get t.store) ?repository:(repository_of e) e.package.name
-  | found -> found
+
+let missing t (e : C.entry) =
+  match carried t e with
+  | Some _ -> []
+  | None ->
+      Depot.missing (get t.store) ?repository:(repository_of e) e.package.name
+
+let awaited t e =
+  ignore (get t.screenshots : int);
+  List.length (missing t e)
 
 let size t (e : C.entry) =
   match (e.source, e.status) with
@@ -181,11 +198,7 @@ let size t (e : C.entry) =
 let warn_of_store why = Logs.warn (fun f -> f "store data: %s" why)
 
 let fetch_screenshots t (e : C.entry) =
-  match
-    Depot.missing
-      (R.untrack (fun () -> get t.store))
-      ?repository:(repository_of e) e.package.name
-  with
+  match R.untrack (fun () -> missing t e) with
   | [] -> ()
   | missing ->
       App.fork (fun () ->

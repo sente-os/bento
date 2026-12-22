@@ -77,6 +77,9 @@ val size : t -> Catalogue.entry -> size option
 (** The bytes of the package's file, when that is known: a store tells it before
     it is fetched, and not every repository has one. *)
 
+val awaited : t -> Catalogue.entry -> int
+(** How many screenshots a store has of it that {!pictures} lacks. *)
+
 val fetch_screenshots : t -> Catalogue.entry -> unit
 (** Fetches those {!pictures} lacks, as its page opens. *)
 

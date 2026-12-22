@@ -12,29 +12,30 @@ module Frame = Guitype.Frame
 module Show = Guitype.Show
 module Icon_button = Guitype.Icon_button
 
-(* The shapes are taken from pictures of one height, whatever they are shown at:
-   a picture's width is in whole pixels, so its shape differs a little from one
-   height to another, and lines that followed it could change with each read. *)
-let frames files ({ width; em; read; _ } : Drawing.size) =
-  let height = Float.round (em *. 9.) and gap = Float.round (em *. 0.5) in
-  let pictures =
-    List.filter_map
-      (fun file ->
-        Option.map
-          (fun picture -> (file, picture))
-          (read ~height:(height *. 2.) file))
-      files
-  in
-  let shape (_, (picture : Drawing.picture)) =
-    picture.width /. picture.height
-  in
-  List.map
-    (fun ((file, picture), frame) -> (file, picture, frame))
-    (Lines.fill ~width ~height ~gap ~shape pictures)
+(* As Sente's screenshots are; one of another shape is fitted in its frame. The
+   frames are placed before any picture is read, so that none moves another. *)
+let shape = 16. /. 10.
+
+let frames count ({ width; em; _ } : Drawing.size) =
+  Grid.frames ~width ~least:(em *. 14.4)
+    ~gap:(Float.round (em *. 0.5))
+    ~shape count
+
+(* Each that is read, and where it is shown. *)
+let shown files ~count ({ read; _ } as size : Drawing.size) =
+  List.to_seq (frames count size)
+  |> Seq.zip (List.to_seq files)
+  |> Seq.filter_map (fun (file, (frame : Drawing.rect)) ->
+      (* Twice as high as its frame, which is in points: a screen at 200% has
+         two pixels to each. *)
+      read ~height:((frame.bottom -. frame.top) *. 2.) file
+      |> Option.map (fun picture ->
+          (file, picture, Drawing.fitted picture frame)))
+  |> List.of_seq
 
 let bottom frames =
   List.fold_left
-    (fun most (_, _, ({ bottom; _ } : Drawing.rect)) -> Float.max most bottom)
+    (fun most ({ bottom; _ } : Drawing.rect) -> Float.max most bottom)
     0. frames
 
 (* In ems: on every screen Bento is for, with room around it to click. *)
@@ -147,8 +148,9 @@ let large ~files ~opened ~place ~open_ ~close =
   </Palette>;
   View.focus picture
 
-let make ~files () =
+let make ~files ?(awaited = R.Const 0) () =
   R.untrack @@ fun () ->
+  let count () = List.length (R.get files) + R.get awaited in
   let opened, set_opened = R.create_signal None in
   let place () =
     Option.bind (R.get opened) (fun opened ->
@@ -167,24 +169,19 @@ let make ~files () =
   (* Opened as the button is let go: Haiku activates no window while one is
      held, and Escape would be the page's, which goes back on it. *)
   let pressed = ref None and over = ref None in
-  let draw (size : Drawing.size) =
-    let frames = frames (R.get files) size in
-    let width, height = room frames in
+  let draw size =
+    let shown = shown (R.get files) ~count:(count ()) size in
+    let width, height = room shown in
     List.concat_map
-      (fun (file, picture, (frame : Drawing.rect)) ->
-        (* Twice as high as its frame, which is in points: a screen at 200% has
-           two pixels to each. *)
-        let sharp =
-          size.read ~height:((frame.bottom -. frame.top) *. 2.) file
-        in
+      (fun (file, picture, frame) ->
         [
-          Drawing.picture (Option.value sharp ~default:picture) frame;
+          Drawing.picture picture frame;
           Drawing.area frame { file; width; height };
         ])
-      frames
+      shown
   in
   Canvas.make ~width:(Const 10.)
-    ~height:(Const (fun size -> bottom (frames (R.get files) size) /. size.em))
+    ~height:(Const (fun size -> bottom (frames (count ()) size) /. size.em))
     ~draw:(Const draw)
     ~on_press:(fun on ->
       pressed := Some on;
