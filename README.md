@@ -2,27 +2,26 @@
 
 **A software centre for [Haiku](https://www.haiku-os.org).**
 
-Bento finds, installs and updates software from every repository you have.
-Search as you type or browse by category, and see each package's details,
-licence and screenshots. Installs and removals run in the background while you
-browse, and each update is yours to take or to leave.
+Bento helps you find new apps and keeps the ones you have up to date. Search, or
+browse by category, and see what an app looks like before you install it. You
+can go on browsing while it works, and you choose which updates to take.
 
 [![ci](https://img.shields.io/github/actions/workflow/status/sente-os/bento/ci.yml?branch=main&label=ci)](https://github.com/sente-os/bento/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/sente-os/bento?label=release)](https://github.com/sente-os/bento/releases)
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 ![For Haiku](https://img.shields.io/badge/for-Haiku-f2cb5c)
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-1.png" width="820" alt="Bento, showing every app there is, by category"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-1.png" width="820" alt="Bento's apps as cards, with the categories beside them"></p>
 
 ## Features
 
-- **Search as you type**: apps and tools, in every repository you have.
-- **In the background**: installs, updates and uninstalls while you go on browsing.
-- **Updates you choose**: each is yours to take or to leave.
-- **air/OS itself**: the system's own updates, and a way back to an earlier one.
-- **A page for each app**: what it is, its version, its licence and its screenshots.
+- **See before you install**: a page for each app, with its screenshots, what it does and how large it is.
+- **No waiting about**: apps install, update and uninstall in the background while you go on browsing.
+- **Updates on your terms**: take them all, or only the ones you tick.
+- **air/OS system update**: the system's own updates in the same place, and a way back to an earlier version.
+- **Every source in one place**: add a repository by its address, and its apps join the rest.
 
-<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-2.png" width="820" alt="Bento's updates, each yours to take or to leave"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sente-os/packages/main/registry/bento/screenshot-2.png" width="820" alt="Updates waiting in Bento, each with a tick to take it or leave it"></p>
 
 ## Install
 
