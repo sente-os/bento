@@ -135,6 +135,51 @@ let a_gallery_opens_on_release =
   release t;
   is "let go elsewhere" []
 
+(* Each frame as left, top, right and bottom. *)
+let a_grid_fills () =
+  let filled what ~width count expected =
+    Alcotest.(check (list (list (float 0.))))
+      what expected
+      (List.map
+         (fun ({ left; top; right; bottom } : Drawing.rect) ->
+           [ left; top; right; bottom ])
+         (Views.Grid.frames ~width ~least:200. ~gap:10. ~shape:2. count))
+  in
+  filled "none" ~width:300. 0 [];
+  filled "one, in room for one" ~width:300. 1 [ [ 0.; 0.; 300.; 150. ] ];
+  filled "one, in room for many, twice the least at most" ~width:900. 1
+    [ [ 0.; 0.; 400.; 200. ] ];
+  filled "one, in room for less" ~width:100. 1 [ [ 0.; 0.; 100.; 50. ] ];
+  filled "two, just fitting" ~width:410. 2
+    [ [ 0.; 0.; 200.; 100. ]; [ 210.; 0.; 410.; 100. ] ];
+  filled "two, in room for three" ~width:640. 2
+    [ [ 0.; 0.; 315.; 158. ]; [ 325.; 0.; 640.; 158. ] ];
+  filled "four, the last in the first column" ~width:640. 4
+    [
+      [ 0.; 0.; 207.; 103. ];
+      [ 217.; 0.; 423.; 103. ];
+      [ 433.; 0.; 640.; 103. ];
+      [ 0.; 113.; 207.; 216. ];
+    ]
+
+(* Pressed in the middle of the first of two frames, one above the other. *)
+let an_awaited_one_has_its_place () =
+  let awaited, set = R.create_signal 1 in
+  headless
+    (fun () -> window <Gallery files=[ "a.png" ] awaited=(R.get awaited) />)
+    (fun t ->
+      let opens what expected ~y =
+        click t ~y;
+        Alcotest.(check bool) what expected (says t "palette");
+        if expected then Headless.close t ""
+      in
+      opens "the first is in the first frame" true ~y:0.25;
+      opens "the second is empty" false ~y:0.75;
+      R.set set 0;
+      Headless.settle t;
+      opens "none is kept" true ~y:0.75)
+    ()
+
 let a_banner_follows () =
   let n, set = R.create_signal 1 in
   let app () =
@@ -160,6 +205,9 @@ let () =
             an_icon_button_shows_its_progress;
           Alcotest.test_case "a gallery opens on release" `Quick
             a_gallery_opens_on_release;
+          Alcotest.test_case "a grid fills" `Quick a_grid_fills;
+          Alcotest.test_case "an awaited one has its place" `Quick
+            an_awaited_one_has_its_place;
           Alcotest.test_case "a gallery turns" `Quick a_gallery_turns;
           Alcotest.test_case "a gallery closes" `Quick a_gallery_closes;
           Alcotest.test_case "one screenshot has no others" `Quick
