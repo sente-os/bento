@@ -53,7 +53,7 @@ let running c f () =
 
 (* Finds a package and opens its page. *)
 let opened t name =
-  Headless.edit t ~label:"Search:" name;
+  Headless.edit t ~label:"Search" name;
   Headless.settle t;
   Headless.press t (String.capitalize_ascii name);
   Headless.settle t
@@ -590,7 +590,7 @@ let opened_by_its_file =
       c.installed <-
         [ { (package "bigpaint") with provides = [ "app:big_paint" ] } ])
     (fun t c ->
-      Headless.edit t ~label:"Search:" "bigpaint";
+      Headless.edit t ~label:"Search" "bigpaint";
       Headless.settle t;
       Headless.press t "Big Paint";
       Headless.settle t;

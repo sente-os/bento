@@ -6,7 +6,6 @@
 open Guitype
 module R = Reactive
 module Banner = Views.Banner
-module Icon_button = Views.Icon_button
 module S = System_update
 module V = S.Version
 module W = Work.System
@@ -153,7 +152,8 @@ module Card = struct
         <Show when_=(Option.is_some (W.newer m))>
           (fun () ->
             <Icon_button
-              sign=Icon_button.Update
+              sign=(fun ~hovered:_ size ->
+                     [ Sign.centred Refresh Drawing.Link size ])
               progress=(match W.work m with
                        | Idle -> Icon_button.Ready
                        | Installing { fraction; _ } ->
