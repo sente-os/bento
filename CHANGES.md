@@ -12,6 +12,13 @@ The sidebar can be dragged, and the search says what it is for.
 - The search has a magnifying glass and a hint in it, in place of a label.
 - The signs to install, update and remove a package are drawn as in the other
   apps.
+- A section, or a search, shows its first 60 packages of a kind, and more with
+  Show more.
+
+### Fixed
+
+- Bento opens at once on Haiku with HaikuPorts, where it stood still as it made
+  a card for each of thousands of packages.
 
 ## 0.3.4 (2026-12-22)
 
