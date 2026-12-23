@@ -1,13 +1,25 @@
 # Changes
 
+## 0.3.5 (2026-12-23)
+
+The sidebar can be dragged, and the search says what it is for.
+
+### Changed
+
+- The sidebar can be made wider or narrower by the dotted line beside it. Made
+  too narrow for names, it folds to its icons, with a button on top to open it
+  again. It is as tall as the window, with the bar over the page alone.
+- The search has a magnifying glass and a hint in it, in place of a label.
+- The signs to install, update and remove a package are drawn as in the other
+  apps.
+
 ## 0.3.4 (2026-12-22)
 
 A package's screenshots fill its page, and none moves as they load.
 
 ### Changed
 
-- The package names its repository on GitHub as its homepage first, which
-  HaikuDepot links to, and getsente.io second.
+- Bento's link in HaikuDepot opens its page on GitHub, where its source is.
 
 ### Fixed
 
@@ -49,7 +61,7 @@ Updates and changes go ahead while a server does not answer.
 
 ## 0.3.1 (2026-12-21)
 
-Text sits where it should, and a system with no folder for settings is told of.
+Text stands in the middle of buttons and fields, whatever its font.
 
 ### Fixed
 

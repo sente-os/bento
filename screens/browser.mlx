@@ -13,7 +13,6 @@ open Guitype
 module Package_kit = Guitype_haiku.Package_kit
 module R = Reactive
 module Banner = Views.Banner
-module Icon_button = Views.Icon_button
 module Link = Views.Link
 module C = Catalogue
 module W = Work.Packages
@@ -130,6 +129,16 @@ let card_change e =
     (fun change -> Decision.can change e)
     [ Package_kit.Install; Update; Uninstall ]
 
+let sign_of change ~hovered size =
+  let sign, color =
+    match (change : Package_kit.change option) with
+    | Some Update -> (Sign.Refresh, Drawing.Link)
+    | Some Uninstall ->
+        (Bin, Faded (Document_text, if hovered then 0.8 else 0.35))
+    | Some Install | None -> (Download, Link)
+  in
+  [ Sign.centred sign color size ]
+
 (* How far the change of a card's package has got, as its button shows it. *)
 let card_progress m (e : C.entry) : Icon_button.progress =
   match W.task m.work e.package.name with
@@ -185,10 +194,7 @@ module Card = struct
           (fun () ->
             <Icon_button
               progress=(card_progress m (e ()))
-              sign=(match card_change (e ()) with
-                   | Some Update -> Icon_button.Update
-                   | Some Uninstall -> Uninstall
-                   | Some Install | None -> Install)
+              sign=(sign_of (card_change (e ())))
               tip=(Option.fold ~none:""
                      ~some:(fun change ->
                        String.capitalize_ascii (verb change)
@@ -1032,17 +1038,14 @@ let make (computer : Work.Computer.t) ~repositories ~entries () =
   in
   let has list () = match R.get list with [] -> false | _ :: _ -> true in
   let search =
-    <Frame width=(Exactly 19.)>
-      <Text_field
-        label="Search:"
-        text=(match R.get place with
-             | Results -> R.get query
-             | Section (All | Installed | Updates | Category _ | Tools)
-             | Package _ | System ->
-                 "")
-        on_change=on_search
-      />
-    </Frame>
+    <Search
+      text=(match R.get place with
+           | Results -> R.get query
+           | Section (All | Installed | Updates | Category _ | Tools)
+           | Package _ | System ->
+               "")
+      on_change=on_search
+    />
   in
   let room = <Glue /> in
   let toolbar =
@@ -1128,7 +1131,6 @@ let make (computer : Work.Computer.t) ~repositories ~entries () =
     size=(60., 45.)
     document=true
     margin=No_spacing
-    toolbar
     shortcuts
     menus=[ package_menu ]
     program_menu=[
@@ -1140,10 +1142,14 @@ let make (computer : Work.Computer.t) ~repositories ~entries () =
     title="Bento"
     on_close=App.quit>
     <Row spacing=No_spacing>
-      <Sidebar lines=(R.get lines) selected on_select=(fun s -> go (Section s))
+      <Sidebar
+        resizable=true
+        lines=(R.get lines)
+        selected
+        on_select=(fun s -> go (Section s))
       />
-      <Separator />
       <Column spacing=No_spacing>
+        toolbar
         <Pages
           shown=(match R.get place with
                 | Section (All | Installed | Updates | Category _ | Tools) -> 0
