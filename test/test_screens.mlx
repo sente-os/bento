@@ -683,6 +683,14 @@ let emptied_section =
       shows t "git itself";
       shows t "> Development (1)")
 
+let nothing_searched_for () =
+  let c = computer () in
+  let entries = Result.fold ~ok:snd ~error:(fun _ -> []) (load c ()) in
+  let found words = List.length (Bento_screens.Browser.found words entries) in
+  Alcotest.(check (list int))
+    "found" [ 0; 0; 1 ]
+    (List.map found [ ""; "  "; "wifi" ])
+
 let each_state =
   List.map
     (fun (name, condition, button, expected) ->
@@ -789,6 +797,8 @@ let () =
           changes_without_a_repository;
           change_that_fails;
           emptied_section;
+          Alcotest.test_case "nothing is found until something is typed" `Quick
+            nothing_searched_for;
           opened_by_its_file;
           no_website;
           tells_size;

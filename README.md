@@ -2,9 +2,8 @@
 
 **A software centre for [Haiku](https://www.haiku-os.org).**
 
-Bento helps you find new apps and keeps the ones you have up to date. Search, or
-browse by category, and see what an app looks like before you install it. You
-can go on browsing while it works, and you choose which updates to take.
+Bento is a single place to find and manage your apps on Haiku. Explore by
+category or search across your repositories, and keep everything up to date.
 
 [![ci](https://img.shields.io/github/actions/workflow/status/sente-os/bento/ci.yml?branch=main&label=ci)](https://github.com/sente-os/bento/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/sente-os/bento?label=release)](https://github.com/sente-os/bento/releases)

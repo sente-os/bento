@@ -1,6 +1,6 @@
 # Changes
 
-## 0.3.5 (2026-12-23)
+## 0.3.5 (2026-12-24)
 
 The sidebar can be dragged, and the search says what it is for.
 
@@ -12,6 +12,13 @@ The sidebar can be dragged, and the search says what it is for.
 - The search has a magnifying glass and a hint in it, in place of a label.
 - The signs to install, update and remove a package are drawn as in the other
   apps.
+- Its description in Bento and HaikuDepot is the one on its page at
+  getsente.io.
+
+### Fixed
+
+- On Haiku, Bento opens and closes in moments. It took minutes, as it made a
+  card for each of thousands of packages before it showed any.
 
 ## 0.3.4 (2026-12-22)
 

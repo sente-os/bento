@@ -285,6 +285,7 @@ module Shelf = struct
           </Show>
           <For
             layout=(Bounded_grid { width = 18.; most_columns = 3 })
+            as_seen=true
             key=(fun (e : C.entry) -> e.package.name)
             each=(R.get entries)>
             (fun entry ->
@@ -677,10 +678,15 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
     </Show>
   </Scroll>
 
+(* What the search field finds: nothing until something is typed in it, as the
+   page of results is there, hidden, before. *)
+let found query entries =
+  match String.trim query with "" -> [] | query -> C.search query entries
+
 (* Every package, libraries too, that the search field finds. *)
 let results_page m ~query ~on_open =
   let found =
-    R.create_memo (fun () -> C.search (R.get query) (W.entries m.work))
+    R.create_memo (fun () -> found (R.get query) (W.entries m.work))
   in
   let kind k = R.create_memo (fun () -> of_kind k (R.get found)) in
   let apps = kind App and tools = kind Tool and others = kind Other in
