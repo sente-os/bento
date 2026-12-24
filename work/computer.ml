@@ -13,6 +13,7 @@ type packages = {
   file_size : Catalogue.source -> P.package -> int option;
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
+  our_repository : string;
   remove_repository : string -> (unit, P.error) result;
   store : P.repository list -> Depot.t;
   fetch_store : P.repository list -> string list;
@@ -120,6 +121,12 @@ let apps () =
   | files -> Array.to_list files
   | exception Sys_error _ -> []
 
+(* Bento is built for these two systems alone, and each has packages of its
+   own. *)
+let our_repository =
+  "https://pkg.getsente.io/"
+  ^ if S.on_airos then "airos/arm64" else "haiku/x86_64"
+
 (* Repositories preferences' own file. *)
 let known_file () =
   Result.map
@@ -136,6 +143,7 @@ let this ~mono_clock ~web ~depot ~reopen =
         file_size;
         refresh = P.refresh;
         add_repository = P.add_repository;
+        our_repository;
         remove_repository = P.remove_repository;
         store = store ~depot;
         fetch_store = fetch_store web ~depot;

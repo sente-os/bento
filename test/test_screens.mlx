@@ -544,6 +544,12 @@ let repositories t =
   Headless.press t "Repositories…";
   Headless.settle t
 
+let repositories_in_front =
+  test "Repositories, open already, comes to the front" (fun t _c ->
+      repositories t;
+      repositories t;
+      shows t {|window "Repositories" in front|})
+
 let other = ("other", "https://other.org/other")
 
 let repositories_unreadable =
@@ -813,6 +819,7 @@ let () =
           all_grouped;
           repository_bare;
           repository_none;
+          repositories_in_front;
           repositories_unreadable;
           repository_window_closed;
           updates_all;

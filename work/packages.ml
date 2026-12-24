@@ -54,6 +54,8 @@ type t = {
   failures : failure Names.t signal;
   repository_work : repository_work signal;
   look : look signal;
+  added_ours : bool R.accessor * (bool -> (unit, Guitype.Setting.error) result);
+      (** Whether Sente's repository was added, or found there, once. *)
 }
 
 let get (value, _) = R.get value
@@ -88,6 +90,7 @@ let make (computer : Computer.t) ~repositories ~entries ~asks =
     failures = R.create_signal Names.empty;
     repository_work = R.create_signal Idle;
     look = R.create_signal Not_yet;
+    added_ours = computer.flag "added sente's repository" ~default:false;
   }
 
 let system t = t.system
@@ -345,10 +348,63 @@ let rec refresh ?(tries = tries) t (r : Package_kit.repository) =
            r.name
            (Package_kit.error_to_string e))
 
+(* The system keeps one repository of a name, and Sente's is named so by its
+   store. *)
+let is_ours name = String.equal name "Sente"
+
+let added_ours t =
+  Result.iter_error
+    (fun e ->
+      Logs.warn (fun f ->
+          f "Sente's repository may be added again: %s"
+            (Guitype.Setting.error_to_string e)))
+    (snd t.added_ours true)
+
+let rec add_ours ?(tries = tries) t =
+  match
+    in_turn t (fun () ->
+        Result.map
+          (fun (_name : string) ->
+            added_ours t;
+            Result.iter_error
+              (fun e ->
+                Logs.warn (fun f ->
+                    f "what Sente's repository offers was not read: %s"
+                      (Package_kit.error_to_string e)))
+              (reload t))
+          (t.computer.packages.add_repository t.computer.packages.our_repository))
+  with
+  | Ok () -> ()
+  | Error _ when tries > 1 ->
+      t.computer.wait Mtime.Span.(1 * s);
+      add_ours ~tries:(tries - 1) t
+  | Error e ->
+      Logs.warn (fun f ->
+          f "Sente's repository was not added: %s"
+            (Package_kit.error_to_string e))
+
+(* Once, so that whoever takes it away is not given it again. *)
+let bring_ours t =
+  if not (R.untrack (fun () -> R.get (fst t.added_ours))) then
+    match t.computer.packages.known_repositories () with
+    | Error e ->
+        Logs.warn (fun f ->
+            f "Sente's repository was not added: %s"
+              (Guitype_haiku.error_to_string e))
+    | Ok known ->
+        if
+          List.exists (fun (name, _url) -> is_ours name) known
+          || List.exists
+               (fun (r : Package_kit.repository) -> is_ours r.name)
+               (R.untrack (fun () -> offered t))
+        then added_ours t
+        else add_ours t
+
 let look_for_updates t =
   System.look t.system;
   set t.repository_work Looking;
   App.fork (fun () ->
+      bring_ours t;
       (* Each is asked, though one before it did not answer. *)
       let unreached = List.filter_map (refresh t) (offered t) in
       (* What a store shows is no reason to stop: a page goes without. *)

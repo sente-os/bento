@@ -1,5 +1,21 @@
 # Changes
 
+## 0.3.6 (2026-12-24)
+
+Sente's apps are in Bento from the start.
+
+### Added
+
+- Bento adds Sente's repository the first time it opens, so that every app of
+  Sente's is there to install. Disabled or deleted, it stays so.
+
+### Fixed
+
+- Bento installs, updates and uninstalls on the newest air/OS, where it crashed.
+  It needs air/OS of 24 December 2026 or newer.
+- Repositories… brings its window to the front when it is open already, behind
+  another or minimised.
+
 ## 0.3.5 (2026-12-24)
 
 The sidebar can be dragged, and the search says what it is for.

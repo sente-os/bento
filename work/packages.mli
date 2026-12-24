@@ -120,7 +120,9 @@ type look = Not_yet | Looked | Failed of string
 
 val look_for_updates : t -> unit
 (** Asks each repository what it offers now, and the stores what they show of
-    it, and looks for a release of air/OS. *)
+    it, and looks for a release of air/OS. The first time, Sente's repository is
+    added before, if the system has it neither enabled nor disabled; whoever
+    deletes it is not given it again. *)
 
 val last_look : t -> look
 

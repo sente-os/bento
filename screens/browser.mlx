@@ -1141,7 +1141,9 @@ let make (computer : Work.Computer.t) ~repositories ~entries () =
     menus=[ package_menu ]
     program_menu=[
                    <Menu.Item
-                     on_click=(fun () -> R.set set_repositories_shown true)>
+                     on_click=(fun () ->
+                                  R.set set_repositories_shown true;
+                                  Window.to_front repositories_shown)>
                      "Repositories…"
                    </Menu.Item>;
                  ]

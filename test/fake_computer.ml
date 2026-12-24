@@ -42,6 +42,7 @@ type computer = {
   mutable apps : string list;  (** The files of the apps folder. *)
   mutable enabled : (string * string) list;  (** Its repositories. *)
   mutable known : ((string * string) list, string) result;
+  mutable added_ours : bool;  (** As the setting keeps it. *)
 }
 
 let verb : P.change -> string = function
@@ -81,8 +82,10 @@ let computer () =
     apps = [];
     enabled = [ ("far", "https://example.org") ];
     known = Ok [];
+    added_ours = true;
   }
 
+let ours = "https://pkg.getsente.io/Sente"
 let note c what = c.done_ <- what :: c.done_
 let named names (p : P.package) = List.mem p.name names
 
@@ -172,6 +175,7 @@ let make c ~wait : Work.Computer.t =
                 let name = Filename.basename url in
                 c.enabled <- c.enabled @ [ (name, url) ];
                 Ok name);
+        our_repository = ours;
         remove_repository =
           (fun name ->
             note c ("remove " ^ name);
@@ -230,11 +234,15 @@ let make c ~wait : Work.Computer.t =
       };
     flag =
       (fun name ~default ->
+        let is_ours = String.equal name "added sente's repository" in
         let value, set =
-          R.create_signal (default || String.equal name "show libraries")
+          R.create_signal
+            (if is_ours then c.added_ours
+             else default || String.equal name "show libraries")
         in
         ( value,
           fun answer ->
+            if is_ours then c.added_ours <- answer;
             R.set set answer;
             Ok () ));
     text =
