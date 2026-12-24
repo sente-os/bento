@@ -274,21 +274,9 @@ module Update_shelf = struct
 end
 
 (* A kind's entries as tiles, while it has any, under its heading when
-   [headed]: where there are others. HaikuPorts has thousands, and each tile is
-   several of the system's views, so the first are shown, and more when asked
-   for; from the first again once [place], what they are shown for, is
-   another. *)
+   [headed]: where there are others. *)
 module Shelf = struct
-  (* Twenty rows of three. *)
-  let a_page = 60
-
-  let make ~model ~title ~headed ~entries ~place ~on_open () =
-    let pages, set_pages = R.create_signal 1 in
-    let place = R.create_memo ~equals:String.equal (fun () -> R.get place) in
-    R.create_effect (fun () ->
-        ignore (R.get place : string);
-        R.set set_pages 1);
-    let count () = a_page * R.get pages in
+  let make ~model ~title ~headed ~entries ~on_open () =
     <Show when_=(not (List.is_empty (R.get entries)))>
       (fun () ->
         <Column>
@@ -297,20 +285,12 @@ module Shelf = struct
           </Show>
           <For
             layout=(Bounded_grid { width = 18.; most_columns = 3 })
+            as_seen=true
             key=(fun (e : C.entry) -> e.package.name)
-            each=(List.take (count ()) (R.get entries))>
+            each=(R.get entries)>
             (fun entry ->
               <Card model=(R.get model) entry=(R.get entry) on_open />)
           </For>
-          <Show when_=(List.compare_length_with (R.get entries) (count ()) > 0)>
-            (fun () ->
-              <Row>
-                <Button on_click=(fun () -> R.update set_pages succ)>
-                  "Show more"
-                </Button>
-                <Glue />
-              </Row>)
-          </Show>
         </Column>)
     </Show>
 end
@@ -495,14 +475,6 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
     several [ apps; tools; others ] || system_waits () || system_installed ()
   in
   let everything () = same_section (R.get section) All in
-  let place () =
-    match R.get section with
-    | All -> "all"
-    | Installed -> "installed"
-    | Updates -> "updates"
-    | Category c -> "category " ^ C.category_name c
-    | Tools -> "tools"
-  in
   (* All, by category in the sidebar's order: then the tools of none, and
      what is of no kind or category. *)
   let groups =
@@ -678,7 +650,6 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
               title=(fst (R.get group))
               headed=true
               entries=(snd (R.get group))
-              place=(place ())
               on_open
             />)
         </For>)
@@ -687,19 +658,13 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
       (fun () ->
         <Column>
           <Shelf
-            model=m
-            title="Apps"
-            headed=(headed ())
-            entries=(R.get apps)
-            place=(place ())
-            on_open
+            model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
           />
           <Shelf
             model=m
             title="Command-line tools"
             headed=(headed ())
             entries=(R.get tools)
-            place=(place ())
             on_open
           />
           <Shelf
@@ -707,21 +672,21 @@ let section_page m ~section ~libraries ~skipped ~skipped_system ~on_open
             title="Other packages"
             headed=(headed ())
             entries=(R.get others)
-            place=(place ())
             on_open
           />
         </Column>)
     </Show>
   </Scroll>
 
+(* What the search field finds: nothing until something is typed in it, as the
+   page of results is there, hidden, before. *)
+let found query entries =
+  match String.trim query with "" -> [] | query -> C.search query entries
+
 (* Every package, libraries too, that the search field finds. *)
 let results_page m ~query ~on_open =
   let found =
-    R.create_memo (fun () ->
-        (* The page is there, hidden, before anything is searched for. *)
-        match String.trim (R.get query) with
-        | "" -> []
-        | query -> C.search query (W.entries m.work))
+    R.create_memo (fun () -> found (R.get query) (W.entries m.work))
   in
   let kind k = R.create_memo (fun () -> of_kind k (R.get found)) in
   let apps = kind App and tools = kind Tool and others = kind Other in
@@ -739,19 +704,13 @@ let results_page m ~query ~on_open =
         | n -> Printf.sprintf "%d packages" n)
       </Label>
       <Shelf
-        model=m
-        title="Apps"
-        headed=(headed ())
-        entries=(R.get apps)
-        place=(R.get query)
-        on_open
+        model=m title="Apps" headed=(headed ()) entries=(R.get apps) on_open
       />
       <Shelf
         model=m
         title="Command-line tools"
         headed=(headed ())
         entries=(R.get tools)
-        place=(R.get query)
         on_open
       />
       <Shelf
@@ -759,7 +718,6 @@ let results_page m ~query ~on_open =
         title="Other packages"
         headed=(headed ())
         entries=(R.get others)
-        place=(R.get query)
         on_open
       />
     </Scroll>

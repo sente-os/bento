@@ -683,51 +683,13 @@ let emptied_section =
       shows t "git itself";
       shows t "> Development (1)")
 
-(* As many as HaikuPorts has, and more. *)
-let many c =
-  c.offered <- List.init 12_000 (fun i -> package (Printf.sprintf "tool%05d" i))
-
-let cards t =
-  String.split_on_char '\n' (Headless.screen t)
-  |> List.filter (contains " itself")
-  |> List.length
-
-let at_most_a_page t =
-  let n = cards t in
-  if n = 0 || n > 200 then Alcotest.failf "%d cards at once" n
-
-let shows_the_first =
-  test "of thousands, a section shows the first until asked for more"
-    ~with_:many (fun t _c ->
-      at_most_a_page t;
-      let before = cards t in
-      Headless.press t "Show more";
-      Headless.settle t;
-      if cards t <= before then Alcotest.fail "no more are shown";
-      Headless.select t "Command-line tools (12002)";
-      Headless.settle t;
-      let first = cards t in
-      Headless.press t "Show more";
-      Headless.settle t;
-      if cards t <= first then Alcotest.fail "no more are shown";
-      Headless.select t "Installed (3)";
-      Headless.settle t;
-      hides t "Show more";
-      Headless.select t "Command-line tools (12002)";
-      Headless.settle t;
-      Alcotest.(check int) "from the first again" first (cards t))
-
-let finds_the_first =
-  test "of thousands found, a search shows the first" ~with_:many (fun t _c ->
-      Headless.edit t ~label:"Search" "tool";
-      shows t "12000 packages";
-      at_most_a_page t;
-      Headless.press t "Show more";
-      Headless.settle t;
-      let more = cards t in
-      Headless.edit t ~label:"Search" "tool0";
-      shows t "10000 packages";
-      if cards t >= more then Alcotest.fail "not from the first again")
+let nothing_searched_for () =
+  let c = computer () in
+  let entries = Result.fold ~ok:snd ~error:(fun _ -> []) (load c ()) in
+  let found words = List.length (Bento_screens.Browser.found words entries) in
+  Alcotest.(check (list int))
+    "found" [ 0; 0; 1 ]
+    (List.map found [ ""; "  "; "wifi" ])
 
 let each_state =
   List.map
@@ -835,8 +797,8 @@ let () =
           changes_without_a_repository;
           change_that_fails;
           emptied_section;
-          shows_the_first;
-          finds_the_first;
+          Alcotest.test_case "nothing is found until something is typed" `Quick
+            nothing_searched_for;
           opened_by_its_file;
           no_website;
           tells_size;

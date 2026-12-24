@@ -1,9 +1,9 @@
 #!/bin/bash
 NAME=bento VERSION=0.3.5 REVISION=1
 SUMMARY="A software centre"
-DESCRIPTION="Find, install and manage software from your repositories. \
-Browse apps and tools, see their details and screenshots, and choose which \
-updates to install."
+DESCRIPTION="Bento is a single place to find and manage your apps on Haiku. \
+Explore by category or search across your repositories, and keep everything \
+up to date."
 LICENSE="MIT" COPYRIGHT="2026 Sente"
 HOMEPAGE="https://github.com/sente-os/bento https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
