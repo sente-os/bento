@@ -21,6 +21,8 @@ type packages = {
           {!Saved}; else of the one installed, at this version. *)
   refresh : string -> (unit, P.error) result;
   add_repository : string -> (string, P.error) result;
+  our_repository : string;
+      (** The URL of Sente's repository, for this system. *)
   remove_repository : string -> (unit, P.error) result;
   store : P.repository list -> Depot.t;
       (** What a store shows of the repositories' packages, as last fetched;

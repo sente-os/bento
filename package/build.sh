@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=bento VERSION=0.3.5 REVISION=1
+NAME=bento VERSION=0.3.6 REVISION=1
 SUMMARY="A software centre"
 DESCRIPTION="Bento is a single place to find and manage your apps on Haiku. \
 Explore by category or search across your repositories, and keep everything \
@@ -25,4 +25,6 @@ if [ -e /boot/system/develop/headers/private/system/airos_boot_control.h ]; then
 else
 	echo "bento: built for Haiku, without air/OS's updates"
 fi
-create_package
+# It installs through Package Kit's private classes, whose layout is the
+# system's it is built against: an older one refuses it.
+create_package "haiku >= $(cat $PREFIX/lib/haiku_version)"

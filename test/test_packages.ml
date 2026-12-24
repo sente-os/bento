@@ -155,11 +155,62 @@ let one_at_a_time =
       check_done "both" [ "install zip"; "save nano"; "uninstall nano" ] c;
       Alcotest.(check int) "none left" 0 (List.length (W.tasks w)))
 
+let not_yet_added (c : F.computer) = c.added_ours <- false
+
+let brings_ours =
+  test "Sente's repository is added, once" ~with_:not_yet_added
+    (fun w c ~settle ~failed:_ ->
+      W.look_for_updates w;
+      settle ();
+      check_done "added" [ "add " ^ F.ours ] c;
+      Alcotest.(check bool) "enabled" true (repository w "Sente").enabled;
+      W.delete w (repository w "Sente");
+      settle ();
+      W.look_for_updates w;
+      settle ();
+      check_done "and stays deleted" [ "add " ^ F.ours; "remove Sente" ] c)
+
+let leaves_ours_alone name with_ =
+  test name
+    ~with_:(fun c ->
+      not_yet_added c;
+      with_ c)
+    (fun w c ~settle ~failed:_ ->
+      W.look_for_updates w;
+      settle ();
+      check_done "nothing added" [] c;
+      Alcotest.(check bool) "nor later" true c.added_ours)
+
+let ours_is_there =
+  leaves_ours_alone "Sente's repository, there already, is left" (fun c ->
+      c.enabled <- [ far; ("Sente", F.ours) ])
+
+let ours_is_disabled =
+  leaves_ours_alone "Sente's repository, disabled, stays so" (fun c ->
+      c.known <- Ok [ ("Sente", F.ours) ])
+
+let ours_not_reached =
+  test "Sente's repository, not reached, is added the next time"
+    ~with_:(fun c ->
+      not_yet_added c;
+      c.add_fails <- Some "no network")
+    (fun w c ~settle ~failed ->
+      W.look_for_updates w;
+      settle ();
+      check_done "not added" [] c;
+      Alcotest.(check int) "nobody is stopped" 0 (List.length !failed);
+      c.add_fails <- None;
+      W.look_for_updates w;
+      settle ();
+      check_done "added" [ "add " ^ F.ours ] c)
+
 let () =
   Alcotest.run "packages"
     [
       ( "repositories",
         [ disabled_and_enabled; deleted; left_when_unreadable; no_address ] );
+      ( "Sente's",
+        [ brings_ours; ours_is_there; ours_is_disabled; ours_not_reached ] );
       ( "turns",
         [ one_at_a_time; while_a_repository_is_silent; while_a_store_is_silent ]
       );
