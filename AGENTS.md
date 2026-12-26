@@ -30,7 +30,9 @@ screens/        the window, which shows it
 bin/            the program, and system_check, which confirms a start
 tools/          changes from the shell
 test/           tests; test_screens.mlx uses the window on a computer that is
-                not there
+                not there; installed/ is Bento's as its package installs it, driven by
+                `hey`: sente-os/packages runs it in a new Haiku and air/OS
+                before a release, `make test` only builds it
 package/        its package's build, icons and launch jobs;
                 sente-os/packages builds it, on Linux
 ```
